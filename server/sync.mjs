@@ -1,21 +1,42 @@
+import { positions, residentTypes, modes, villageStats } from './housing.mjs'
 import cols from './sheets.json' with { type: 'json' }
-export async function snapshot(db) {
+export async function snapshot(db, village = '', language = 'en') {
   const query = [
-    'SELECT * FROM occupancy ORDER BY village,building,number',
-    'SELECT id,emp,name,unit,dept FROM users',
+    'SELECT o.*,l.kind FROM occupancy o LEFT JOIN room_labels l ON o.id=l.room_id ORDER BY village,number',
+    'SELECT id,emp,name,name_km,name_en,unit,dept,resident_type,position FROM users',
     'SELECT * FROM stays ORDER BY arrival DESC',
     'SELECT * FROM requests ORDER BY created DESC',
     'SELECT * FROM roomkeys ORDER BY issued DESC',
     'SELECT * FROM inventory ORDER BY item',
     'SELECT id,req,stage,created FROM photos ORDER BY created',
+    'SELECT * FROM villages ORDER BY id',
   ]
-  const [rooms, users, stays, requests, keys, items, photos] = (
+  let [rooms, users, stays, requests, keys, items, photos, villages] = (
     await db.batch(query.map((s) => db.prepare(s)))
   ).map((s) => s.results)
   const byId = (a) => Object.fromEntries(a.map((x) => [x.id, x]))
   const u = byId(users),
     r = byId(rooms),
-    loc = (i) => (i ? [r[i]?.village, r[i]?.building, r[i]?.number].join(' / ') : '')
+    registry = byId(villages),
+    loc = (i) => (i ? [registry[r[i]?.village]?.[language], r[i]?.number].join(' / ') : '')
+  const localized = (list, key) => list[key]?.[language === 'km' ? 0 : 1] || key
+  if (village) {
+    const matches = (id) => r[id]?.village === village
+    villages = villages.filter((v) => v.id === village)
+    rooms = rooms.filter((x) => matches(x.id))
+    stays = stays.filter((x) => matches(x.room_id))
+    requests = requests.filter((x) => matches(x.room_id) || matches(x.target))
+    keys = keys.filter((x) => matches(x.room_id))
+    items = items.filter((x) => matches(x.room_id))
+    const ids = new Set(requests.map((x) => x.id))
+    photos = photos.filter((x) => ids.has(x.req))
+  }
+  const mode = (x) =>
+    x.kind === 'couple' || (!x.departure && r[x.room_id]?.kind === 'couple')
+      ? language === 'km'
+        ? 'ប្ដីប្រពន្ធ'
+        : 'Married couple'
+      : localized(modes, x.private_use ? 'private' : 'shared')
   const when = (t) =>
     t
       ? new Date(Date.parse(t.replace(' ', 'T') + 'Z') + 7 * 3600000)
@@ -23,16 +44,27 @@ export async function snapshot(db) {
           .slice(0, 19)
           .replace('T', ' ')
       : ''
-  const person = (i) => [u[i]?.emp, u[i]?.name]
+  const person = (i) => [u[i]?.emp, u[i]?.['name_' + language] || u[i]?.name]
   const current = stays.filter((s) => !s.departure)
-  const spaces = (x) => (x.available ? x.capacity - x.used : 0)
+  const spaces = (x) => x.free
   const tabs = {
+    Villages: villageStats(villages, rooms).map((v) => [
+      v.id,
+      v.km,
+      v.en,
+      v.n,
+      v.cap,
+      v.used,
+      v.free,
+      v.held,
+      v.rate + '%',
+      v.active ? 'Active' : 'Offline',
+    ]),
     Rooms: rooms.map((x) => [
       x.id,
-      x.village,
-      x.building,
+      registry[x.village]?.[language],
       x.number,
-      x.category,
+      mode(x),
       x.capacity,
       x.used,
       spaces(x),
@@ -43,11 +75,13 @@ export async function snapshot(db) {
       u[x.user_id].unit,
       u[x.user_id].dept,
       x.room_id,
-      r[x.room_id].village,
-      r[x.room_id].building,
+      registry[r[x.room_id].village]?.[language],
       r[x.room_id].number,
       x.family,
       when(x.arrival),
+      localized(residentTypes, u[x.user_id].resident_type),
+      localized(positions, u[x.user_id].position),
+      mode(x),
     ]),
     Stays: stays.map((x) => [
       x.id,
@@ -58,6 +92,7 @@ export async function snapshot(db) {
       when(x.departure),
       x.family,
       x.reason,
+      mode(x),
     ]),
     Requests: requests.map((x) => [
       x.id,
@@ -99,6 +134,41 @@ export async function snapshot(db) {
     requests.filter((x) => !['closed', 'rejected', 'cancelled'].includes(x.state)).length,
   ]
   return { tabs, headers: cols, summary }
+}
+// Existing Apps Script installs match a fixed header row. Retain those columns
+// until the owner explicitly upgrades the linked Google workbook.
+export async function googleSnapshot(db) {
+  const data = await snapshot(db)
+  const { Villages, ...headers } = data.headers
+  delete data.tabs.Villages
+  headers.Rooms = [
+    'Room ID',
+    'Village',
+    'Building',
+    'Room',
+    'Category',
+    'Capacity',
+    'Occupied',
+    'Available',
+    'Status',
+  ]
+  headers.Residents = [
+    'Employee ID',
+    'Name',
+    'Business unit',
+    'Department',
+    'Room ID',
+    'Village',
+    'Building',
+    'Room',
+    'Family members',
+    'Check-in',
+  ]
+  headers.Stays = headers.Stays.slice(0, -1)
+  data.tabs.Rooms = data.tabs.Rooms.map(([id, village, ...rest]) => [id, village, '', ...rest])
+  data.tabs.Residents = data.tabs.Residents.map((r) => [...r.slice(0, 6), '', ...r.slice(6, 9)])
+  data.tabs.Stays = data.tabs.Stays.map((r) => r.slice(0, -1))
+  return { ...data, headers }
 }
 // Copy into the owner's private, stand-alone Apps Script project.
 export function bridge(env, token) {

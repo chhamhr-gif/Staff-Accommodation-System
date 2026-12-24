@@ -8,8 +8,10 @@ const DB = makeDB(process.env.DB_PATH || 'local.sqlite')
 const PEPPER = process.env.LOCAL_PEPPER
 await seed(DB, PEPPER, process.env.LOCAL_ADMIN, process.env.LOCAL_PASSWORD)
 const types = {
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   html: 'text/html; charset=UTF-8',
   js: 'text/javascript',
+  gz: 'application/gzip',
   css: 'text/css',
   webp: 'image/webp',
   png: 'image/png',
@@ -39,7 +41,23 @@ createServer(async (req, res) => {
         method: req.method,
         body: input.length ? Buffer.concat(input) : undefined,
       }),
-      { DB, PEPPER, LOCAL: 'yes', ASSETS },
+      {
+        DB,
+        PEPPER,
+        LOCAL: 'yes',
+        ASSETS,
+        PUBLIC_BASE: origin,
+        ...Object.fromEntries(
+          [
+            'DOC_FOLDER',
+            'EMPLOYEE_FOLDER',
+            'FAMILY_FOLDER',
+            'ARCHIVE_FOLDER',
+            'PROFILE_SHEET',
+            'CLEAN_FOLDER',
+          ].map((name) => [name, process.env[name]]),
+        ),
+      },
     )
     res.writeHead(r.status, Object.fromEntries(r.headers))
     res.end(Buffer.from(await r.arrayBuffer()))

@@ -1,0 +1,291 @@
+.village-directory {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 16px;
+}
+.village-tile {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: linear-gradient(155deg, #f3fcf8 0%, #fff 70%);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.village-tile h3 {
+  margin: 13px 0 2px;
+}
+.village-tile small {
+  font-size: 0.79rem;
+  letter-spacing: 0.02em;
+  font-weight: 600;
+  margin-bottom: 18px;
+}
+.v-code,
+.village-id,
+.person-brief {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 650;
+  color: var(--teal);
+}
+.v-code {
+  font-size: 0.87rem;
+}
+.v-numbers {
+  display: flex;
+  gap: 10px;
+  font-size: 0.79rem;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  margin-top: auto;
+  padding: 12px 0;
+  color: var(--muted);
+}
+.v-numbers b {
+  display: block;
+  font-size: 1.1rem;
+  color: var(--ink);
+}
+.village-tile .row:last-child {
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+.village-tile .go {
+  gap: 6px;
+}
+.village-id {
+  border-radius: 8px;
+  background: #e6f6f0;
+  justify-content: center;
+  min-width: 35px;
+  font-size: 0.74rem;
+  padding: 5px;
+}
+.village {
+  grid-template-columns: minmax(0, 2fr) 0.44fr minmax(100px, 1fr) 0.44fr 15px;
+  gap: 11px;
+  min-height: 55px;
+  --meter: #0c9d76;
+  --pill: #defff2;
+}
+.village b {
+  font-size: 0.89rem;
+  font-weight: 650;
+  text-align: left;
+}
+.village.head {
+  text-align: left;
+}
+.village.head span:nth-child(2),
+.village.head span:nth-child(4) {
+  text-align: center;
+}
+.village + .village:not(.head + .village) {
+  border-top: 1px solid #edf4f1;
+}
+.village.neutral {
+  --meter: #61807a;
+  --pill: #edf4f2;
+}
+.village.near {
+  --meter: #ba6707;
+  --pill: #fff1d7;
+}
+.village.filled {
+  --meter: #c04a32;
+  --pill: #feede9;
+}
+.v-free {
+  justify-self: center;
+  color: var(--meter);
+  background: var(--pill);
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 8px;
+  min-width: 28px;
+  font-size: 0.86rem;
+}
+.v-usage > span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.82rem;
+}
+.v-usage small {
+  font-size: 0.75rem;
+}
+.v-usage i {
+  display: block;
+  height: 5px;
+  background: #e3efeb;
+  border-radius: 8px;
+  margin-top: 5px;
+}
+.v-usage i i {
+  background: var(--meter);
+  margin: 0;
+}
+.legend span:nth-child(3):before {
+  background: #f6ae40;
+}
+.legend {
+  flex-wrap: wrap;
+}
+.badge.private,
+.private-note {
+  background: #eeeaff;
+  color: #5944a0;
+}
+.private-note {
+  padding: 11px 14px;
+  border-radius: 10px;
+}
+.person-brief {
+  display: flex;
+  gap: 10px;
+  font-size: 0.9rem;
+  background: #eff9f5;
+  border-radius: 12px;
+  padding: 12px;
+}
+.filters .village-choice,
+.village-choice {
+  max-width: 100%;
+  width: auto;
+}
+.filters select,
+.field select {
+  max-width: 100%;
+  min-width: 0;
+}
+.village-choice {
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fbfdfc;
+}
+.occupancy-card .donut {
+  margin-top: 36px;
+}
+@media (min-width: 761px) and (max-width: 1160px) {
+  .stats {
+    grid-template-columns: 0.74fr 2fr;
+  }
+  .village {
+    gap: 5px;
+    grid-template-columns: minmax(0, 2.1fr) 0.43fr minmax(75px, 1fr) 0.44fr 12px;
+  }
+  .village-id {
+    display: none;
+  }
+  .village b,
+  .village.head {
+    font-size: 0.79rem;
+  }
+  .occupancy-card .donut {
+    width: 145px;
+    height: 145px;
+  }
+}
+@media (max-width: 760px) {
+  .village-id {
+    display: none;
+  }
+  .village {
+    grid-template-columns: 1.8fr 0.4fr minmax(67px, 1fr) 0.56fr 10px;
+    gap: 6px;
+  }
+  .village b {
+    font-size: 0.8rem;
+  }
+  .v-usage > span {
+    font-size: 0.77rem;
+    flex-wrap: wrap;
+    line-height: 1.3;
+  }
+  .v-usage small {
+    font-size: 0.68rem;
+  }
+  .village.head {
+    font-size: 0.71rem;
+  }
+  .village.head span:nth-child(3) {
+    text-align: center;
+  }
+  .village .v-free {
+    padding: 3px 6px;
+    font-size: 0.76rem;
+  }
+  .village svg {
+    width: 12px;
+  }
+  .occupancy-card .donut {
+    margin-top: 0;
+  }
+  .village-tile {
+    padding: 16px;
+  }
+  .filters .village-choice,
+  .village-choice {
+    width: 100%;
+  }
+  .village-choice,
+  .filters select {
+    font-size: 0.89rem;
+  }
+  .village-directory {
+    gap: 11px;
+  }
+}
+@media (max-width: 400px) {
+  .village b {
+    font-size: 0.75rem;
+  }
+  .village {
+    gap: 4px;
+  }
+  .village.head {
+    font-size: 0.69rem;
+  }
+  .stats .card + .card .title {
+    align-items: flex-start;
+  }
+  .stats .go {
+    flex: none;
+    font-size: 0.76rem;
+  }
+}
+
+.position-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f7fbfa;
+  border: 1px solid #cadedb;
+  gap: 8px;
+  padding: 10px 13px;
+  min-height: 47px;
+  line-height: 1.65;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.position-select svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.position-select:focus-within {
+  outline: 3px solid #84d6c5;
+  outline-offset: 2px;
+}
+.position-select select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  height: 100%;
+  width: 100%;
+}

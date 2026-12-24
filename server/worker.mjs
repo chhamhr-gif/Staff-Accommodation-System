@@ -1,5 +1,22 @@
+import { roomChoice } from './allocation.mjs'
+import { profileFeed, profileScript, profileConfig } from './profile-sync.mjs'
+import { directory, residentService } from './residents.mjs'
+import { cleaningExport, cleaningScript } from './clean-sync.mjs'
+import { operate, khDay } from './operations.mjs'
+import { blankFile, sampleFile } from './import-format.mjs'
+import {
+  residentTypes,
+  positions,
+  positionCode,
+  roomNumber,
+  numberKey,
+  canLiveAlone,
+  normalize,
+  villageIndex,
+} from './housing.mjs'
+import { handleImport } from './import-data.mjs'
 import { verifier, hex } from './password.mjs'
-import { snapshot, bridge } from './sync.mjs'
+import { snapshot, googleSnapshot, bridge } from './sync.mjs'
 const day = 86400000
 const id = (prefix = '') => prefix + hex(crypto.getRandomValues(new Uint8Array(10)))
 const sha = async (x) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(x)))
@@ -44,7 +61,7 @@ const json = (v, headers = {}) =>
   Response.json(v, {
     headers: { 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff', ...headers },
   })
-const publicUser = 'id,username,name,emp,unit,dept,role,active'
+const publicUser = 'id,username,name,name_km,name_en,emp,unit,dept,role,active,resident_type,position'
 const photoSql = `SELECT id,req,stage,created FROM photos`
 const pending = ['pending', 'reviewed', 'assigned', 'working', 'done']
 const photoData = (s) => {
@@ -54,7 +71,11 @@ const photoData = (s) => {
   )
   const b = Uint8Array.from(atob(s.slice(23)), (c) => c.charCodeAt(0))
   must(
-    b.length >= 80 && b[0] === 255 && b[1] === 216 && b[b.length - 2] === 255 && b[b.length - 1] === 217,
+    b.length >= 80 &&
+      b[0] === 255 &&
+      b[1] === 216 &&
+      b[b.length - 2] === 255 &&
+      b[b.length - 1] === 217,
     'PHOTO',
   )
   return b.buffer
@@ -65,13 +86,28 @@ const defHeaders = {
   'X-Frame-Options': 'DENY',
   'Permissions-Policy': 'camera=(self),microphone=(),geolocation=()',
   'Content-Security-Policy':
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; connect-src 'self'",
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; connect-src 'self'",
 }
 async function route(req, env) {
   const { pathname } = new URL(req.url)
   if (!pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('Missing static files', { status: 503 })
+    if (decodeURIComponent(pathname).toLowerCase().endsWith('.xlsx'))
+      return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    if (pathname === '/heic.js' && req.method === 'GET') {
+      const source = await env.ASSETS.fetch(new Request(new URL('/heic.js.gz', req.url)))
+      if (!source.ok || !source.body) return new Response('Not found', { status: 404 })
+      return new Response(source.body.pipeThrough(new DecompressionStream('gzip')), {
+        headers: {
+          ...defHeaders,
+          'Content-Type': 'text/javascript',
+          'Cache-Control': 'public, max-age=86400',
+        },
+      })
+    }
     let r = await env.ASSETS.fetch(req)
+    if (r.headers.get('content-type')?.includes('spreadsheetml'))
+      return new Response('Not found', { status: 404 })
     let res = new Response(r.body, r)
     for (let [k, v] of Object.entries(defHeaders)) res.headers.set(k, v)
     return res
@@ -90,8 +126,15 @@ async function route(req, env) {
       key,
       value,
     )
-  const photo = async (file) => {
-    const pic = await one('SELECT content FROM photos WHERE id=?', file)
+  const photo = async (file, clean = false) => {
+    const pic = await one(
+      clean === 'resident'
+        ? 'SELECT content FROM portraits WHERE id=?'
+        : clean
+          ? 'SELECT content FROM cleaning_photos WHERE id=?'
+          : 'SELECT content FROM photos WHERE id=?',
+      file,
+    )
     must(pic, 'MISSING', 404)
     return new Response(new Uint8Array(pic.content), {
       headers: {
@@ -102,6 +145,68 @@ async function route(req, env) {
       },
     })
   }
+  if (op === 'profileSync' || op.startsWith('profileSync/')) {
+    const auth = req.headers.get('Authorization') || ''
+    guard(
+      /^Bearer [a-f0-9]{80}$/.test(auth) && equal(await sha(auth.slice(7)), await cfg('profileHash')),
+    )
+    if (op === 'profileSync' && req.method === 'GET') return json(await profileFeed(db))
+    if (op.startsWith('profileSync/photo/') && req.method === 'GET')
+      return photo(op.slice('profileSync/photo/'.length), 'resident')
+    if (op === 'profileSync/ok' && req.method === 'POST') {
+      const payload = await req.text()
+      must(payload.length < 12000)
+      const { sheet, links } = JSON.parse(payload)
+      must(sheet === env.PROFILE_SHEET && Array.isArray(links) && links.length <= 25)
+      const updates = links.map((pair) => {
+        must(Array.isArray(pair) && pair.length === 2)
+        const [pid, fid] = pair
+        must(
+          /^PP-[0-9a-f]{20}$/.test(pid) &&
+            typeof fid === 'string' &&
+            /^[a-zA-Z0-9_-]{10,150}$/.test(fid),
+        )
+        return st('UPDATE portraits SET drive_id=? WHERE id=? AND drive_id IS NULL', fid, pid)
+      })
+      await db.batch([...updates, set('profileTime', String(now))])
+      return json({ ok: true })
+    }
+    guard(false)
+  }
+  if (op === 'cleanSync' || op.startsWith('cleanSync/')) {
+    const auth = req.headers.get('authorization') || ''
+    guard(
+      auth.startsWith('Bearer ') &&
+        auth.length === 87 &&
+        equal(await sha(auth.slice(7)), await cfg('cleanHash')),
+    )
+    if (op === 'cleanSync' && req.method === 'GET') return json(await cleaningExport(db))
+    if (op.startsWith('cleanSync/photo/') && req.method === 'GET')
+      return photo(op.slice('cleanSync/photo/'.length), true)
+    if (op === 'cleanSync/ok' && req.method === 'POST') {
+      const payload = await req.text()
+      must(payload.length <= 12000)
+      const { links, sheet, folder } = JSON.parse(payload)
+      const validId = (s) => typeof s === 'string' && /^[a-zA-Z0-9_-]{10,150}$/.test(s)
+      must(validId(sheet) && validId(folder) && Array.isArray(links) && links.length <= 25)
+      const list = links.map(([pid, file]) => {
+        must(validId(file) && validId(pid))
+        return st(
+          "UPDATE cleaning_photos SET drive_url=? WHERE id=? AND drive_url=''",
+          'https://drive.google.com/file/d/' + file + '/view',
+          pid,
+        )
+      })
+      await db.batch([
+        ...list,
+        set('cleanSheet', sheet),
+        set('cleanFolder', folder),
+        set('cleanTime', String(now)),
+      ])
+      return json({ ok: true })
+    }
+    guard(false)
+  }
   if (op === 'sync' || op.startsWith('sync/')) {
     const auth = req.headers.get('authorization') || ''
     guard(
@@ -109,7 +214,7 @@ async function route(req, env) {
         auth.length > 65 &&
         equal(await sha(auth.slice(7)), await cfg('syncHash')),
     )
-    if (op === 'sync' && req.method === 'GET') return json(await snapshot(db))
+    if (op === 'sync' && req.method === 'GET') return json(await googleSnapshot(db))
     if (op === 'sync/ok' && req.method === 'POST') {
       await set('syncTime', String(now)).run()
       return json({ ok: true })
@@ -125,16 +230,34 @@ async function route(req, env) {
     )
     const origin = req.headers.get('origin')
     guard(!origin || origin === new URL(req.url).origin || (env.UI_ORIGIN && origin === env.UI_ORIGIN))
-    must(Number(req.headers.get('content-length') || 0) < 810000, 'PHOTO', 413)
+    const importing = op === 'importCheck' || op === 'importData'
+    const maxBytes =
+      op === 'placement'
+        ? 12582912
+        : op === 'cleanActual'
+          ? 4500000
+          : importing
+            ? 6 * 1024 * 1024
+            : 810000
+    const tooLarge = importing ? 'TOO_LARGE' : 'PHOTO'
+    must(Number(req.headers.get('content-length') || 0) < maxBytes, tooLarge, 413)
     const raw = await req.text()
-    must(raw.length < 810000, 'PHOTO', 413)
+    must(new TextEncoder().encode(raw).length < maxBytes, tooLarge, 413)
     try {
       b = JSON.parse(raw)
     } catch {
       must(false)
     }
     must(b && typeof b === 'object' && !Array.isArray(b))
-  } else guard(req.method === 'GET' && (op === 'state' || op.startsWith('photo/')))
+  } else
+    guard(
+      req.method === 'GET' &&
+        (op === 'state' ||
+          op.startsWith('photo/') ||
+          op.startsWith('cleanPhoto/') ||
+          op.startsWith('portrait/') ||
+          op.startsWith('workbook/')),
+    )
   const cookieName = env.LOCAL === 'yes' ? 'staffLocal' : '__Host-staff'
   const cookie = (val, t) =>
     cookieName +
@@ -200,7 +323,7 @@ async function route(req, env) {
       now,
     ))
   must(me, 'AUTH', 401)
-  const { pass, salt, reset_by, ...profile } = me
+  const { pass, salt, reset_by, previous_position, ...profile } = me
   const admin = me.role === 'admin',
     hr = admin || me.role === 'officer'
   const audit = (action, ref = '', note = '') =>
@@ -238,6 +361,56 @@ async function route(req, env) {
   }
   if (reset_by && op === 'state') return json({ me: profile, reset: true })
   guard(!reset_by)
+  const resident = residentService({ st, one, id, me, must, number, str, choice, photoData, change })
+  if (op.startsWith('portrait/')) {
+    guard(hr && req.method === 'GET')
+    return photo(op.slice('portrait/'.length), 'resident')
+  }
+  if (['residentEdit', 'bulkPortrait'].includes(op)) {
+    guard(hr && req.method === 'POST')
+    return resident.edit(b, op === 'bulkPortrait')
+  }
+  if (op.startsWith('workbook/')) {
+    guard(hr && req.method === 'GET')
+    const filename = op.slice('workbook/'.length)
+    must(filename === blankFile || filename === sampleFile, 'MISSING', 404)
+    const asset = await env.ASSETS.fetch(new Request(new URL('/' + filename, req.url)))
+    must(asset.ok, 'MISSING', 404)
+    return new Response(asset.body, {
+      headers: {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Cache-Control': 'private, no-store',
+        'Content-Disposition': 'attachment; filename="' + filename + '"',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    })
+  }
+  if (op === 'importCheck' || op === 'importData') {
+    guard(hr)
+    return json(await handleImport(db, me, b.rows, op === 'importData'))
+  }
+  if (['placement', 'cleanPlan', 'cleanActual', 'roomKind'].includes(op)) {
+    guard(hr && req.method === 'POST')
+    return operate(op, b, {
+      db,
+      me,
+      must,
+      str,
+      number,
+      choice,
+      one,
+      st,
+      audit,
+      id,
+      photoData,
+      json,
+      resident,
+    })
+  }
+  if (op.startsWith('cleanPhoto/')) {
+    guard(hr && req.method === 'GET')
+    return photo(op.slice(11), true)
+  }
   const scope = hr ? '1' : me.role === 'tech' ? '(r.user_id=?1 OR r.tech=?1)' : 'r.user_id=?1'
   const args = hr ? [] : [me.id]
   if (op.startsWith('photo/')) {
@@ -251,68 +424,168 @@ async function route(req, env) {
     )
     return photo(pid)
   }
+  if (op === 'villageRooms') {
+    guard(hr && req.method === 'POST')
+    const village = str(b.village, 12)
+    must(await one('SELECT id FROM villages WHERE id=? AND active=1', village), 'VILLAGE')
+    const rooms = await all(
+      'SELECT id,number,village,available,private_use,used,capacity,free FROM occupancy WHERE village=? AND available=1 AND private_use=0 AND free>0 ORDER BY number',
+      village,
+    )
+    return json({ rooms })
+  }
   if (op === 'state') {
-    const [rooms, users, stays, requests, keys, inventory, photos, history] = await Promise.all([
-      all(
-        'SELECT * FROM occupancy ' +
+    const [rooms, users, stays, requests, keys, inventory, photos, history, villages] =
+      await Promise.all([
+        all(
           (hr
-            ? ''
-            : 'WHERE available=1 AND village IN (SELECT village FROM rooms WHERE id IN (SELECT room_id FROM stays WHERE user_id=? AND departure IS NULL))') +
-          ' ORDER BY village,building,number',
-        ...args,
-      ),
-      hr ? all('SELECT ' + publicUser + ' FROM users ORDER BY name') : [profile],
-      all('SELECT * FROM stays ' + (hr ? '' : 'WHERE user_id=?') + ' ORDER BY arrival DESC', ...args),
-      all(
-        'SELECT r.*,x.number AS location,y.number AS destination FROM requests r LEFT JOIN rooms x ON x.id=r.room_id LEFT JOIN rooms y ON y.id=r.target WHERE ' +
-          scope +
-          ' ORDER BY r.created DESC',
-        ...args,
-      ),
-      all('SELECT * FROM roomkeys ' + (hr ? '' : 'WHERE user_id=?') + ' ORDER BY issued DESC', ...args),
-      all(
-        'SELECT * FROM inventory ' +
-          (hr
-            ? ''
-            : 'WHERE room_id IN (SELECT room_id FROM stays WHERE departure IS NULL AND user_id=?)') +
-          ' ORDER BY item',
-        ...args,
-      ),
-      all(
-        hr
-          ? photoSql
-          : 'SELECT p.id,p.req,p.stage,p.created FROM photos p JOIN requests r ON p.req=r.id WHERE ' +
-              scope,
-        ...args,
-      ),
-      admin
-        ? all(
-            'SELECT a.action,a.ref,a.created,u.name FROM audit a LEFT JOIN users u ON a.actor=u.id ORDER BY a.id DESC LIMIT 50',
-          )
-        : [],
-    ])
+            ? 'SELECT o.*,l.kind FROM occupancy o LEFT JOIN room_labels l ON l.room_id=o.id '
+            : 'SELECT * FROM occupancy ') +
+            (hr
+              ? ''
+              : 'WHERE available=1 AND village IN (SELECT village FROM rooms WHERE id IN (SELECT room_id FROM stays WHERE user_id=? AND departure IS NULL))') +
+            ' ORDER BY village,number',
+          ...args,
+        ),
+        hr ? all('SELECT ' + publicUser + ' FROM users ORDER BY name') : [profile],
+        all('SELECT * FROM stays ' + (hr ? '' : 'WHERE user_id=?') + ' ORDER BY arrival DESC', ...args),
+        all(
+          'SELECT r.*,x.number AS location,y.number AS destination ' +
+            (hr
+              ? ",(SELECT actor FROM audit a WHERE a.ref=r.id AND a.action IN ('placement','approve') ORDER BY a.id DESC LIMIT 1) AS actor "
+              : '') +
+            ' FROM requests r LEFT JOIN rooms x ON x.id=r.room_id LEFT JOIN rooms y ON y.id=r.target WHERE ' +
+            scope +
+            ' ORDER BY r.created DESC',
+          ...args,
+        ),
+        all(
+          'SELECT * FROM roomkeys ' + (hr ? '' : 'WHERE user_id=?') + ' ORDER BY issued DESC',
+          ...args,
+        ),
+        all(
+          'SELECT * FROM inventory ' +
+            (hr
+              ? ''
+              : 'WHERE room_id IN (SELECT room_id FROM stays WHERE departure IS NULL AND user_id=?)') +
+            ' ORDER BY item',
+          ...args,
+        ),
+        all(
+          hr
+            ? photoSql
+            : 'SELECT p.id,p.req,p.stage,p.created FROM photos p JOIN requests r ON p.req=r.id WHERE ' +
+                scope,
+          ...args,
+        ),
+        admin
+          ? all(
+              'SELECT a.action,a.ref,a.created,u.name FROM audit a LEFT JOIN users u ON a.actor=u.id ORDER BY a.id DESC LIMIT 50',
+            )
+          : [],
+        all('SELECT * FROM villages ORDER BY id'),
+      ])
+    const [cleaning, cleanPhotos, revisions] = hr
+      ? await Promise.all([
+          all('SELECT * FROM cleaning ORDER BY planned DESC,created DESC'),
+          all('SELECT id,activity,drive_url,created FROM cleaning_photos ORDER BY created'),
+          all('SELECT * FROM cleaning_revisions ORDER BY version DESC'),
+        ])
+      : [[], [], []]
     const sync = admin
       ? {
+          profiles: {
+            sheet: env.PROFILE_SHEET || '',
+            folder: env.DOC_FOLDER || '',
+            time: await cfg('profileTime'),
+            enabled: !!(await cfg('profileHash')),
+          },
+          clean: {
+            sheet: await cfg('cleanSheet'),
+            folder: await cfg('cleanFolder'),
+            time: await cfg('cleanTime'),
+            enabled: !!(await cfg('cleanHash')),
+          },
           sheet: env.SHEET_ID || '',
           folder: env.FOLDER_ID || '',
           time: await cfg('syncTime'),
           enabled: Boolean(await cfg('syncHash')),
         }
       : null
-    return json({ me: profile, rooms, users, stays, requests, keys, inventory, photos, history, sync })
+    return json({
+      me: profile,
+      ...(hr ? { directory: await directory(all) } : {}),
+      villages: hr ? villages : villages.filter((v) => rooms.some((r) => r.village === v.id)),
+      rooms,
+      users,
+      stays,
+      requests,
+      keys,
+      inventory,
+      photos,
+      history,
+      cleaning,
+      cleanPhotos,
+      revisions,
+      today: khDay(),
+      sync,
+    })
+  }
+  if (op === 'village') {
+    guard(admin)
+    const km = str(b.km, 90),
+      en = str(b.en, 90),
+      active = number(b.active, 0, 1)
+    const existing = await all('SELECT * FROM villages ORDER BY id')
+    const vid = b.id
+      ? str(b.id, 12)
+      : 'V' + String(1 + Math.max(0, ...existing.map((v) => Number(v.id.slice(1))))).padStart(2, '0')
+    must(!b.id || existing.some((v) => v.id === vid))
+    must(![km, en].some((s) => /^[=+@-]|[\r\n\t]|^V\d+$/i.test(s)) && normalize(km) !== normalize(en))
+    const names = villageIndex(existing.filter((v) => v.id !== vid))
+    must(!names.has(normalize(km)) && !names.has(normalize(en)), 'DUPLICATE', 409)
+    return change(
+      [
+        b.id
+          ? st('UPDATE villages SET km=?,en=?,active=? WHERE id=?', km, en, active, vid)
+          : st('INSERT INTO villages(km,en,active,id) VALUES(?,?,?,?)', km, en, active, vid),
+      ],
+      vid,
+    )
+  }
+  if (op === 'residentProfile') {
+    guard(admin)
+    const uid = str(b.id)
+    const type = choice(b.resident_type, Object.keys(residentTypes))
+    const pos = choice(positionCode(b.position), Object.keys(positions))
+    must(await one('SELECT id FROM users WHERE id=?', uid))
+    const list = [st('UPDATE users SET resident_type=?,position=? WHERE id=?', type, pos, uid)]
+    if ('name_km' in b || 'name_en' in b) {
+      const km = str(b.name_km || '', 96, true),
+        en = str(b.name_en || '', 96, true)
+      must(km || en)
+      list.push(st('UPDATE users SET name=?,name_km=?,name_en=? WHERE id=?', km || en, km, en, uid))
+    }
+    if (b.contact) {
+      const stay = await one('SELECT id FROM stays WHERE user_id=? AND departure IS NULL', uid)
+      list.push(...resident.details(uid, stay?.id || null, 0, b.contact, { account: true }))
+    }
+    return change(list, uid)
   }
   if (op === 'user') {
     guard(admin)
     let uid = id('U-'),
       role = choice(b.role, ['staff', 'tech', 'officer', 'admin'])
-    const name = str(b.name),
+    const km = str(b.name_km || '', 96, true),
+      en = str(b.name_en || '', 96, true)
+    const name = str(b.name || km || en),
       emp = str(b.emp, 40),
       handle = username(b.username)
     let [s, p] = await passPair(b.proof)
     return change(
       [
         st(
-          'INSERT INTO users(id,name,emp,username,unit,dept,role,salt,pass,reset_by) VALUES(?,?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO users(id,name,emp,username,unit,dept,role,salt,pass,reset_by,resident_type,position,name_km,name_en) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
           uid,
           name,
           emp,
@@ -323,7 +596,12 @@ async function route(req, env) {
           s,
           p,
           now + 7 * day,
+          choice(b.resident_type, Object.keys(residentTypes)),
+          choice(positionCode(b.position ?? 'general'), Object.keys(positions)),
+          km,
+          en,
         ),
+        ...(b.contact ? resident.details(uid, null, 0, b.contact, { account: true }) : []),
       ],
       uid,
     )
@@ -347,22 +625,49 @@ async function route(req, env) {
   if (op === 'room') {
     guard(hr)
     let rid = b.id ? str(b.id) : id('R-')
-    const cat = choice(b.category, ['shared', 'family', 'men', 'women', 'single'])
-    let cap = number(b.capacity, 1, 200),
+    const cap = number(b.capacity, 1, 200),
       available = number(b.available, 0, 1)
-    const cmd = b.id
-      ? st('UPDATE rooms SET category=?,capacity=?,available=? WHERE id=?', cat, cap, available, rid)
-      : st(
-          'INSERT INTO rooms(id,village,building,number,category,capacity,available) VALUES(?,?,?,?,?,?,?)',
+    if (b.id) {
+      must(await one('SELECT id FROM rooms WHERE id=?', rid))
+      return change(
+        [st('UPDATE rooms SET capacity=?,available=? WHERE id=?', cap, available, rid)],
+        rid,
+      )
+    }
+    const village = str(b.village, 90)
+    const v = villageIndex(await all('SELECT * FROM villages WHERE active=1')).get(normalize(village))
+    must(v, 'VILLAGE')
+    const num = str(roomNumber(str(b.number, 40)), 40)
+    must(!/^[=+@-]|[\r\n\t]/.test(num))
+    must(
+      !(await all('SELECT number FROM rooms')).some((r) => numberKey(r.number) === numberKey(num)),
+      'ROOM_EXISTS',
+      409,
+    )
+    return change(
+      [
+        st(
+          "INSERT INTO rooms(id,village,building,number,category,capacity,available) VALUES(?,?,'',?,'shared',?,?)",
           rid,
-          str(b.village, 64),
-          str(b.building, 40),
-          str(b.number, 40),
-          cat,
+          v.id,
+          num,
           cap,
           available,
-        )
-    return change([cmd], rid)
+        ),
+      ],
+      rid,
+    )
+  }
+  const validatePrivate = async (uid, privateUse, family, target) => {
+    if (privateUse) {
+      const u = await one('SELECT position FROM users WHERE id=?', uid)
+      must(canLiveAlone(u?.position) && family === 0, 'PRIVATE_ROLE')
+    }
+    if (target) {
+      const room = await one('SELECT used,private_use FROM occupancy WHERE id=?', target)
+      must(room, 'STAY')
+      must(!room.private_use && (!privateUse || room.used === 0), 'PRIVATE_BUSY', 409)
+    }
   }
   if (op === 'request') {
     const type = choice(b.type, ['checkin', 'transfer', 'checkout', 'repair', 'replace'])
@@ -379,15 +684,22 @@ async function route(req, env) {
           r.available &&
           (hr ||
             (current &&
-              (await one('SELECT id FROM rooms WHERE id=? AND village=?', current.room_id, r.village)))),
+              (await one(
+                'SELECT id FROM rooms WHERE id=? AND village=?',
+                current.room_id,
+                r.village,
+              )))),
       )
       must(target !== current?.room_id, 'STAY')
     }
     const family = allocation ? number(b.family ?? 0, 0, 30) : current.family
+    const privateUse = allocation ? number(b.private_use ?? 0, 0, 1) : 0
+    if (privateUse) guard(hr)
+    if (allocation) await validatePrivate(uid, privateUse, family, target)
     const rid = id(repair ? 'MR-' : 'AC-')
     const list = [
       st(
-        'INSERT INTO requests(id,type,user_id,stay_id,room_id,target,family,item,detail) VALUES(?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO requests(id,type,user_id,stay_id,room_id,target,family,item,detail,private_use) VALUES(?,?,?,?,?,?,?,?,?,?)',
         rid,
         type,
         uid,
@@ -397,6 +709,7 @@ async function route(req, env) {
         family,
         repair ? str(b.item, 90) : '',
         str(b.detail || '', 500, !repair),
+        privateUse,
       ),
     ]
     if (repair)
@@ -418,6 +731,7 @@ async function route(req, env) {
     must(r && r.version === b.version && pending.includes(r.state), 'STALE', 409)
     const repair = ['repair', 'replace'].includes(r.type)
     let state,
+      privateUse = r.private_use,
       tech = r.tech,
       target = r.target,
       note = str(b.notes || '', 500, true),
@@ -442,6 +756,19 @@ async function route(req, env) {
         if (r.type !== 'checkout') {
           target = str(b.target || target)
           must(target !== r.room_id, 'STAY')
+          privateUse = number(b.private_use ?? r.private_use, 0, 1)
+          await validatePrivate(r.user_id, privateUse, r.family, target)
+          const room = await one(
+            'SELECT o.* FROM occupancy o JOIN villages v ON o.village=v.id WHERE o.id=? AND v.active=1',
+            target,
+          )
+          const village = b.villageFilter === undefined ? room?.village : str(b.villageFilter, 12)
+          must(room && room.village === village, 'VILLAGE', 409)
+          must(
+            roomChoice(room, { village, currentRoom: r.room_id, family: r.family, privateUse }),
+            'FULL',
+            409,
+          )
         }
         state = 'closed'
       }
@@ -460,10 +787,11 @@ async function route(req, env) {
     } else guard(false)
     let list = [
       st(
-        'UPDATE requests SET state=?,tech=?,target=?,notes=?,updated=CURRENT_TIMESTAMP,version=version+1 WHERE id=? AND version=?',
+        'UPDATE requests SET state=?,tech=?,target=?,private_use=?,notes=?,updated=CURRENT_TIMESTAMP,version=version+1 WHERE id=? AND version=?',
         state,
         tech,
         target,
+        privateUse,
         note || r.notes,
         rid,
         r.version,
@@ -542,7 +870,45 @@ async function route(req, env) {
   }
   if (op === 'report') {
     guard(hr)
-    return json(await snapshot(db))
+    return json(
+      await snapshot(db, b.village ? str(b.village, 12) : '', b.language === 'km' ? 'km' : 'en'),
+    )
+  }
+  if (op === 'profileConnect') {
+    guard(
+      admin &&
+        env.PUBLIC_BASE &&
+        Object.values(profileConfig(env)).every(
+          (x) => typeof x === 'string' && /^[a-zA-Z0-9_-]{10,150}$/.test(x),
+        ),
+    )
+    const key = id() + id() + id() + id()
+    await db.batch([set('profileHash', await sha(key)), set('profileTime', ''), audit(op)])
+    return json({ script: profileScript(env, key) })
+  }
+  if (op === 'profileDisconnect') {
+    guard(admin)
+    return change(
+      [st("DELETE FROM settings WHERE key IN ('profileHash','profileTime')")],
+      'profileSync',
+    )
+  }
+  if (op === 'cleanConnect') {
+    guard(admin && env.PUBLIC_BASE)
+    const key = id() + id() + id() + id()
+    const script = cleaningScript(
+      env.PUBLIC_BASE,
+      key,
+      await cfg('cleanSheet'),
+      (await cfg('cleanFolder')) || env.CLEAN_FOLDER,
+      env.DOC_FOLDER,
+    )
+    await db.batch([set('cleanHash', await sha(key)), set('cleanTime', ''), audit(op)])
+    return json({ script })
+  }
+  if (op === 'cleanDisconnect') {
+    guard(admin)
+    return change([st("DELETE FROM settings WHERE key IN ('cleanHash','cleanTime')")], 'cleanSync')
   }
   if (op === 'connect') {
     guard(admin && env.SHEET_ID && env.FOLDER_ID && env.PUBLIC_BASE)
@@ -563,7 +929,18 @@ export default {
     } catch (e) {
       let code = e.status
         ? e.code
-        : ['FULL', 'KEY_PENDING', 'STALE', 'INACTIVE'].find((s) => e.message?.includes(s))
+        : [
+            'PAIR',
+            'PRIVATE_ROLE',
+            'PRIVATE_BUSY',
+            'PRIVATE_ACTIVE',
+            'VILLAGE_BUSY',
+            'VILLAGE',
+            'FULL',
+            'KEY_PENDING',
+            'STALE',
+            'INACTIVE',
+          ].find((s) => e.message?.includes(s))
       if (!code && e.message?.includes('UNIQUE')) code = 'DUPLICATE'
       if (!code && env.LOCAL === 'yes') console.warn(e.message)
       return Response.json(

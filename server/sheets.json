@@ -1,9 +1,93 @@
 {
- "Rooms":["Room ID","Village","Building","Room","Category","Capacity","Occupied","Available","Status"],
- "Residents":["Employee ID","Name","Business unit","Department","Room ID","Village","Building","Room","Family members","Check-in"],
- "Stays":["Stay ID","Employee ID","Name","Room ID","Location","Check-in","Check-out","Family members","Reason"],
- "Requests":["Request ID","Type","Employee ID","Name","Room","Requested room","Family members","Item","Description","Status","Technician","Decision / Work notes","Submitted","Updated","Before photo ID","After photo ID"],
- "Keys":["Record ID","Employee ID","Name","Room","Key number","Issued","Returned / Lost","Status"],
- "Inventory":["Item ID","Room","Item","Quantity","Condition","Updated"],
- "Photos":["Photo ID","Request ID","Stage","Created","Google Drive link"]
+  "Rooms": [
+    "Room ID",
+    "Village",
+    "Room number",
+    "Occupancy",
+    "Capacity",
+    "Residents",
+    "Available",
+    "Status"
+  ],
+  "Residents": [
+    "Employee ID",
+    "Name",
+    "Business unit",
+    "Department",
+    "Room ID",
+    "Village",
+    "Room number",
+    "Family members",
+    "Check-in",
+    "Resident type",
+    "Position",
+    "Occupancy"
+  ],
+  "Stays": [
+    "Stay ID",
+    "Employee ID",
+    "Name",
+    "Room ID",
+    "Location",
+    "Check-in",
+    "Check-out",
+    "Family members",
+    "Reason",
+    "Occupancy"
+  ],
+  "Requests": [
+    "Request ID",
+    "Type",
+    "Employee ID",
+    "Name",
+    "Room",
+    "Requested room",
+    "Family members",
+    "Item",
+    "Description",
+    "Status",
+    "Technician",
+    "Decision / Work notes",
+    "Submitted",
+    "Updated",
+    "Before photo ID",
+    "After photo ID"
+  ],
+  "Keys": [
+    "Record ID",
+    "Employee ID",
+    "Name",
+    "Room",
+    "Key number",
+    "Issued",
+    "Returned / Lost",
+    "Status"
+  ],
+  "Inventory": [
+    "Item ID",
+    "Room",
+    "Item",
+    "Quantity",
+    "Condition",
+    "Updated"
+  ],
+  "Photos": [
+    "Photo ID",
+    "Request ID",
+    "Stage",
+    "Created",
+    "Google Drive link"
+  ],
+  "Villages": [
+    "Village ID",
+    "Village (Khmer)",
+    "Village (English)",
+    "Rooms",
+    "Capacity",
+    "Residents",
+    "Free spaces",
+    "Reserved spaces",
+    "Occupancy rate",
+    "Status"
+  ]
 }

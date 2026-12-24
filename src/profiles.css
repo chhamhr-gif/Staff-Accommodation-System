@@ -1,0 +1,350 @@
+.pf-house,
+.pf-bio,
+.pf-archive figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+}
+.pf-house {
+  padding-bottom: 7px;
+  gap: 0;
+}
+.pf-member {
+  width: 100%;
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 12px 0 8px;
+  overflow-wrap: anywhere;
+}
+.pf-member + .pf-member,
+.compact .pf-member {
+  border-top: 1px solid #dcebe6;
+}
+.pf-member .pf-name {
+  font-size: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  align-items: center;
+}
+.pf-member small,
+.pf-archive small {
+  font-size: 0.8rem;
+  color: #486864;
+}
+.pf-avatar,
+.pf-shot {
+  width: 78px;
+  height: 78px;
+  object-fit: cover;
+  flex: none;
+  border-radius: 16px;
+  border: 1px solid #d5e9e2;
+  background: #eef7f4;
+  color: #61897c;
+  display: grid;
+  place-items: center;
+}
+.pf-avatar svg,
+.pf-shot svg {
+  width: 46%;
+  height: auto;
+}
+.pf-zoom {
+  display: block;
+  flex: none;
+  cursor: zoom-in;
+}
+.pf-zoom:hover img {
+  box-shadow: 0 0 0 3px #9de7d1;
+}
+.pf-house .pf-phone {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  font-size: 0.94rem;
+  text-decoration: none;
+  color: #006652;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.pf-phone span,
+.pf-archive h3,
+.pf-bulk h2,
+.pf-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.pf-phone span {
+  font-size: 0.79rem;
+  color: #516b64;
+  font-weight: 500;
+}
+.pf-phone span svg {
+  width: 14px;
+  height: 14px;
+}
+.pf-house.compact .pf-avatar {
+  width: 43px;
+  height: 43px;
+  border-radius: 12px;
+}
+.pf-house.compact .pf-member {
+  gap: 8px;
+  padding: 10px 0 4px;
+}
+.compact .pf-name {
+  font-size: 0.89rem;
+  line-height: 1.6;
+  gap: 1px 7px;
+}
+.compact .pf-name small {
+  color: #007966;
+  font-weight: 600;
+}
+.compact .pf-bio {
+  gap: 3px;
+}
+.pf-number {
+  font-size: 0.84rem;
+  color: #204840;
+  letter-spacing: 0.01em;
+}
+.pf-missing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  background: #ffec9f;
+  color: #785000;
+  font-size: 0.76rem;
+  font-weight: 650;
+  line-height: 1.65;
+  border-radius: 7px;
+  max-width: 100%;
+}
+.pf-missing svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.pf-photo {
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid #dbeae4;
+  background: #f6fbf9;
+  position: relative;
+  margin-bottom: 14px;
+}
+.pf-choose {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+.pf-shot {
+  width: 108px;
+  height: 108px;
+}
+.pf-buttons {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 8px 0;
+}
+.pf-buttons button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  background: #fff;
+  border: 1px solid #bfded4;
+  color: #026f5c;
+  border-radius: 9px;
+  font-size: 0.85rem;
+  min-height: 39px;
+  padding: 5px 11px;
+  font-weight: 600;
+}
+.pf-buttons button svg {
+  height: 17px;
+  width: 17px;
+}
+.pf-buttons button:hover {
+  background: #ecf9f4;
+}
+.pf-buttons [role='alert'] {
+  color: #ab3120;
+  font-size: 0.85rem;
+}
+.pf-photo small,
+.pf-form > small {
+  font-size: 0.82rem;
+  color: #4b6860;
+}
+.pf-form > small {
+  display: block;
+  margin: -4px 0 14px;
+}
+.pf-photo input.pf-file {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  top: 45%;
+  left: 40%;
+  pointer-events: none;
+}
+.pf-camera video {
+  border-radius: 12px;
+  width: 100%;
+  max-height: 320px;
+  background: #182e25;
+  object-fit: contain;
+}
+.pf-crop {
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+.pf-crop summary {
+  cursor: pointer;
+  color: #056957;
+}
+.pf-crop label {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  align-items: center;
+}
+.pf-crop input {
+  width: 100%;
+  accent-color: #007a68;
+}
+.pf-archive h3 {
+  font-size: 0.96rem;
+  margin: 12px 0;
+}
+.pf-archive > div {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+}
+.pf-archive figure {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border: 1px solid #dcebe6;
+  border-radius: 13px;
+  padding: 10px;
+  gap: 9px;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.pf-archive figcaption {
+  flex: 1;
+  min-width: 95px;
+}
+.pf-archive .pf-avatar {
+  width: 64px;
+  height: 64px;
+}
+.pf-bulk {
+  grid-column: 1/-1;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+}
+.pf-bulk input[type='file'] {
+  max-width: 100%;
+}
+.pf-bulk input::file-selector-button {
+  padding: 10px 12px;
+  background: #e1f7ef;
+  color: #056951;
+  border: none;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+.pf-batch {
+  overflow: auto;
+  max-height: 280px;
+  margin: 9px 0;
+}
+.pf-batch > div {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: 1fr 1.4fr 0.8fr;
+  padding: 9px 0;
+  border-bottom: 1px solid #d9eae6;
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+.pf-title {
+  flex-wrap: wrap;
+  color: #006652;
+}
+.pf-title span {
+  background: #e4f8ef;
+  padding: 4px 9px;
+  border-radius: 9px;
+  font-size: 0.83rem;
+}
+.pf-sync ol {
+  font-size: 0.9rem;
+  line-height: 1.85;
+  padding-left: 22px;
+}
+.pf-sync a {
+  color: #006854;
+}
+@media (max-width: 600px) {
+  .pf-house.compact .pf-member {
+    flex-wrap: wrap;
+  }
+  .pf-house.compact .pf-avatar {
+    width: 42px;
+    height: 42px;
+  }
+  .compact .pf-bio {
+    flex: 1;
+    min-width: min(110px, 100%);
+  }
+  .compact .pf-name {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .pf-choose {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .pf-shot {
+    width: 94px;
+    height: 94px;
+  }
+  .pf-phone span {
+    flex-basis: 100%;
+  }
+  .pf-buttons button {
+    min-height: 43px;
+    padding: 6px 9px;
+  }
+  .pf-member {
+    gap: 10px;
+  }
+  .pf-photo {
+    padding: 10px;
+  }
+  .pf-member .pf-avatar {
+    width: 65px;
+    height: 65px;
+  }
+}

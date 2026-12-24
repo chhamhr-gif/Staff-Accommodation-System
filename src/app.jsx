@@ -1,6 +1,9 @@
+import RoomPicker from './RoomPicker.jsx'
+import { residentTypes, positions, canLiveAlone, villageStats } from '../server/housing.mjs'
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  MapPinned,
   LayoutDashboard,
   LayoutGrid,
   BedDouble,
@@ -15,6 +18,7 @@ import {
   House,
   ArrowRight,
   ChevronRight,
+  ChevronDown,
   X,
   Plus,
   Search,
@@ -32,6 +36,7 @@ import {
   CalendarDays,
   Cloud,
   FileSpreadsheet,
+  FileUp,
   ArrowUpRight,
   Image,
   History,
@@ -43,6 +48,14 @@ import {
 } from 'lucide-react'
 import { credential } from '../server/password.mjs'
 import './style.css'
+import ImportData from './ImportData.jsx'
+import './import.css'
+import './villages.css'
+import { withName } from '../server/operations.mjs'
+import { Phum, Placement, RoomDetail, HistoryList, Pop } from './Phum.jsx'
+import { ProfileFields, ResidentEdit, readProfile, ProfileSync } from './Profiles.jsx'
+import { Cleaning, CleanForm, CleaningSync } from './Cleaning.jsx'
+import './operations.css'
 let km = localStorage.lang !== 'en'
 const t = (k, e) => (km ? k : e)
 const labels = {
@@ -55,11 +68,35 @@ const labels = {
   INACTIVE: ['គណនីត្រូវបានផ្អាក។', 'This account is disabled.'],
   home: ['ផ្ទាំងសង្ខេប', 'Dashboard'],
   rooms: ['គ្រប់គ្រងបន្ទប់', 'Rooms'],
+  trail: ['ប្រវត្តិស្នាក់នៅ', 'Residence history'],
+  cleaning: ['សកម្មភាពសម្អាតភូមិ', 'Cleaning Activities'],
+  cleanPlan: ['ផែនការសម្អាត', 'Cleaning plan'],
+  cleanActual: ['លទ្ធផលសម្អាត', 'Cleaning results'],
+  roomKind: ['របៀបស្នាក់នៅ', 'Occupancy type'],
+  placement: ['កំណត់ត្រាស្នាក់នៅ', 'HR placement'],
+  cleanConnect: ['ភ្ជាប់ Google សម្រាប់ការសម្អាត', 'Cleaning export enabled'],
+  cleanDisconnect: ['ផ្តាច់ការភ្ជាប់ Google សម្រាប់ការសម្អាត', 'Cleaning export disabled'],
+  PAIR: ['ត្រូវមានអ្នកស្នាក់នៅពីរនាក់សម្រាប់បន្ទប់ប្ដីប្រពន្ធ។', 'Couple occupancy requires two residents.'],
+  RESIDENT_NAME: ['សូមបញ្ចូលឈ្មោះយ៉ាងហោចណាស់មួយភាសា។', 'Enter a name in at least one language.'],
+  BAD_PHONE: [
+    'បញ្ចូលលេខទូរស័ព្ទ និងលេខបន្ទាន់ពី ៧ ដល់ ១៥ ខ្ទង់។',
+    'Enter phone and emergency numbers with 7–15 digits.',
+  ],
+  FAMILY_INFO: [
+    'សូមបំពេញឈ្មោះ និងទំនាក់ទំនងសមាជិកគ្រួសារម្នាក់ៗ។',
+    'Enter a name and relationship for each family member.',
+  ],
+  residentEdit: ['កែព័ត៌មានអ្នកស្នាក់នៅ', 'Resident details updated'],
+  bulkPortrait: ['ដាក់រូបបុគ្គលិក', 'Employee photo imported'],
+  profileConnect: ['ភ្ជាប់ព័ត៌មានអ្នកស្នាក់នៅ', 'Resident sync enabled'],
+  profileDisconnect: ['ផ្ដាច់ការភ្ជាប់ព័ត៌មានអ្នកស្នាក់នៅ', 'Resident sync disabled'],
+  FUTURE: ['ថ្ងៃធ្វើជាក់ស្តែងមិនអាចនៅពេលអនាគតបានទេ។', 'The actual date cannot be in the future.'],
   residents: ['អ្នកស្នាក់នៅ', 'Residents'],
   users: ['គណនីបុគ្គលិក', 'Staff accounts'],
   requests: ['សំណើ', 'Requests'],
   keys: ['គ្រប់គ្រងសោ', 'Room keys'],
   inventory: ['សម្ភារៈក្នុងបន្ទប់', 'Inventory'],
+  importData: ['នាំចូលទិន្នន័យ', 'Import Data'],
   reports: ['របាយការណ៍', 'Reports'],
   sync: ['ទិន្នន័យ និងរូបភាព', 'Data & photos'],
   account: ['គណនីរបស់ខ្ញុំ', 'My account'],
@@ -109,7 +146,37 @@ const labels = {
   unit: ['អង្គភាព', 'Business unit'],
   role: ['តួនាទី', 'Role'],
   village: ['ភូមិ', 'Village'],
-  building: ['អគារ', 'Building'],
+  villages: ['គ្រប់គ្រងភូមិ', 'Villages'],
+  villageEdit: ['កែព័ត៌មានភូមិ', 'Edit village'],
+  villageAdd: ['បន្ថែមភូមិ', 'Add village'],
+  resident_type: ['ប្រភេទអ្នកស្នាក់នៅ', 'Resident type'],
+  position: ['មុខតំណែង', 'Position'],
+  residentProfile: ['កែព័ត៌មានអ្នកស្នាក់នៅ', 'Edit resident profile'],
+  private_use: ['របៀបស្នាក់នៅ', 'Occupancy'],
+  private: ['ស្នាក់នៅម្នាក់ឯង', 'Private'],
+  held: ['កន្លែងរក្សាទុក', 'Reserved spaces'],
+  allVillages: ['គ្រប់ភូមិ', 'All villages'],
+  ROOM_EXISTS: [
+    'លេខបន្ទប់នេះមានរួចហើយ។ សូមប្រើលេខផ្សេង ទោះបីនៅភូមិផ្សេងក៏ដោយ។',
+    'Room numbers must be unique across all villages. This number is already in use.',
+  ],
+  VILLAGE: ['សូមជ្រើសរើសភូមិដែលកំពុងប្រើ។', 'Select an active village.'],
+  VILLAGE_BUSY: [
+    'សូមផ្អាកបន្ទប់ទាំងអស់ក្នុងភូមិនេះជាមុនសិន។',
+    'This village still has active rooms. Take the rooms offline before disabling it.',
+  ],
+  PRIVATE_ACTIVE: [
+    'សូមបញ្ចប់ការស្នាក់នៅម្នាក់ឯងមុនផ្លាស់ប្ដូរមុខតំណែងនេះ។',
+    'End the current private stay before changing eligibility.',
+  ],
+  PRIVATE_BUSY: [
+    'បន្ទប់នេះត្រូវបានប្រើរួចហើយ។ សូមជ្រើសរើសបន្ទប់ទំនេរ។',
+    'This room is already occupied or reserved. Select an empty room.',
+  ],
+  PRIVATE_ROLE: [
+    'ការស្នាក់នៅម្នាក់ឯងតម្រូវឱ្យមានមុខតំណែងដែលមានសិទ្ធិ និងគ្មានអ្នកស្នាក់នៅបន្ថែម។',
+    'Private use requires an eligible position and no additional residents.',
+  ],
   number: ['លេខបន្ទប់', 'Room number'],
   room: ['បន្ទប់', 'Room'],
   category: ['ប្រភេទបន្ទប់', 'Room type'],
@@ -137,7 +204,7 @@ const labels = {
   addKey: ['ប្រគល់សោ', 'Issue key'],
   addItem: ['បន្ថែមសម្ភារៈ', 'Add item'],
   save: ['រក្សាទុក', 'Save'],
-  signout: ['ចាកចេញពីគណនី', 'Sign out'],
+  signout: ['ចាកចេញពីគណនី', 'Sign Out'],
   passwordChange: ['ប្តូរពាក្យសម្ងាត់', 'Change password'],
   LOGIN: ['ឈ្មោះអ្នកប្រើ ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ។', 'Incorrect username or password.'],
   AUTH: ['សូមចូលគណនីម្តងទៀត។', 'Please sign in again.'],
@@ -159,14 +226,18 @@ const labels = {
 }
 const l = (k) => labels[k]?.[km ? 0 : 1] || k
 const ico = {
+  villages: MapPinned,
   home: LayoutDashboard,
   menu: LayoutGrid,
   rooms: BedDouble,
+  trail: History,
+  cleaning: CalendarDays,
   residents: Users,
   users: UserCheck,
   requests: ClipboardCheck,
   keys: KeyRound,
   inventory: Package,
+  importData: FileUp,
   reports: ChartNoAxesCombined,
   sync: Cloud,
   account: UserRound,
@@ -226,6 +297,30 @@ function Title() {
     </div>
   )
 }
+// Keep the native picker and allow the selected job title to wrap.
+function PositionSelect({ opts, placeholder, ...props }) {
+  const [selected, setSelected] = useState(props.defaultValue || (!placeholder && opts[0]?.id))
+  return (
+    <div className="position-select">
+      <span aria-hidden="true">{opts.find((x) => x.id === selected)?.label || placeholder}</span>
+      <ChevronDown aria-hidden="true" />
+      <select
+        {...props}
+        onChange={(e) => {
+          setSelected(e.target.value)
+          props.onChange?.(e)
+        }}
+      >
+        {placeholder && <option value="">{placeholder}</option>}
+        {opts.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
 function Input({
   name,
   label,
@@ -243,7 +338,13 @@ function Input({
   return (
     <label className="field">
       <span>{label || l(name)}</span>
-      {opts ? (
+      {opts && /^position\d*$/.test(name) ? (
+        <PositionSelect
+          {...props}
+          opts={opts}
+          placeholder={first || (empty && t('ជ្រើសរើស', 'Choose'))}
+        />
+      ) : opts ? (
         <select {...props}>
           {(first || empty) && <option value="">{first || t('ជ្រើសរើស', 'Choose')}</option>}
           {opts.map((v) => (
@@ -351,6 +452,11 @@ function Login({ data, toggle, doIt, busy, msg, clear }) {
         <Title />
       </h1>
       <form className="login" onSubmit={sign}>
+        {__PREVIEW__ && (
+          <div className="preview-note">
+            {t('កំណែសាកល្បង · សូមប្រើតែទិន្នន័យសាកល្បង', 'Preview · Use test data only')}
+          </div>
+        )}
         <h2>
           <span className="blockicon">
             <KeyRound />
@@ -359,7 +465,10 @@ function Login({ data, toggle, doIt, busy, msg, clear }) {
         </h2>
         <p>
           {reset
-            ? t('សូមបង្កើតពាក្យសម្ងាត់ផ្ទាល់ខ្លួន មុនចូលប្រើកម្មវិធី។', 'Create your own password before using the app.')
+            ? t(
+                'សូមបង្កើតពាក្យសម្ងាត់ផ្ទាល់ខ្លួន មុនចូលប្រើកម្មវិធី។',
+                'Create your own password before using the app.',
+              )
             : t(
                 'ប្រើឈ្មោះអ្នកប្រើ និងពាក្យសម្ងាត់ដែល HR ផ្តល់ជូន។',
                 'Use the username and password provided by HR.',
@@ -463,6 +572,76 @@ function Button({ icon: Icon = Plus, children, ...other }) {
   )
 }
 const rows = (a) => Object.fromEntries(a.map((v) => [v.id, v]))
+const translated = (options, key) => options[key]?.[km ? 0 : 1] || l('staff')
+const choices = (options) =>
+  Object.entries(options).map(([id, labels]) => ({ id, label: labels[km ? 0 : 1] }))
+const vLabel = (v) => v?.[km ? 'km' : 'en'] || '—'
+function VillagePicker({ ctx: c }) {
+  return (
+    <select
+      className="village-choice"
+      aria-label={l('village')}
+      value={c.village}
+      onChange={(e) => c.setVillage(e.target.value)}
+    >
+      <option value="">{l('allVillages')}</option>
+      {c.d.villages.map((v) => (
+        <option key={v.id} value={v.id}>
+          {vLabel(v)}
+        </option>
+      ))}
+    </select>
+  )
+}
+function VillageDirectory({ ctx: c }) {
+  return (
+    <Card
+      title={l('villages')}
+      right={<Button onClick={() => c.openModal('villageAdd')}>{l('villageAdd')}</Button>}
+    >
+      <div className="village-directory">
+        {villageStats(c.d.villages, c.d.rooms).map((v) => (
+          <article className="village-tile" key={v.id}>
+            <div className="row">
+              <span className="v-code">
+                <MapPinned />
+                {v.id}
+              </span>
+              <Badge v={v.active ? 'active' : 'offline'} />
+            </div>
+            <h3 lang="km">{v.km}</h3>
+            <small lang="en">{v.en}</small>
+            <div className="v-numbers">
+              <span>
+                {l('room')} <b>{v.n}</b>
+              </span>
+              <span>
+                {l('occupied')} <b>{v.used}</b>
+              </span>
+              <span>
+                {l('free')} <b>{v.free}</b>
+              </span>
+            </div>
+            <div className="row">
+              <button className="go" onClick={() => c.openModal('villageEdit', v)}>
+                <PenLine />
+                {t('កែព័ត៌មាន', 'Edit')}
+              </button>
+              <Go
+                onClick={() => {
+                  c.go('rooms')
+                  c.setVillage(v.id)
+                }}
+              >
+                {l('rooms')}
+              </Go>
+            </div>
+          </article>
+        ))}
+      </div>
+    </Card>
+  )
+}
 function Dashboard({ ctx: c }) {
   const {
     d,
@@ -480,15 +659,11 @@ function Dashboard({ ctx: c }) {
     used,
     free,
   } = c
-  const villages = Array.from(new Set(active.map((r) => r.village))).map((v) => {
-    const subset = active.filter((r) => r.village === v)
-    return {
-      v,
-      n: subset.length,
-      cap: subset.reduce((a, r) => a + r.capacity, 0),
-      used: subset.reduce((a, r) => a + r.used, 0),
-    }
-  })
+  const villages = villageStats(
+    d.villages.filter((v) => v.active),
+    d.rooms,
+  )
+  const held = allCap - used - free
   const percent = allCap ? Math.round((100 * used) / allCap) : 0
   const metrics = [
     [
@@ -556,7 +731,11 @@ function Dashboard({ ctx: c }) {
             </Card>
           )}
           <div className="stats">
-            <Card title={t('អត្រាស្នាក់នៅ', 'Occupancy')} right={<ChartNoAxesCombined />}>
+            <Card
+              title={t('អត្រាស្នាក់នៅ', 'Occupancy')}
+              cls="occupancy-card"
+              right={<ChartNoAxesCombined />}
+            >
               <div className="donut" style={{ '--p': percent + '%' }}>
                 <strong>{percent}%</strong>
                 <small>{t('នៃចំណុះសរុប', 'of capacity')}</small>
@@ -568,14 +747,23 @@ function Dashboard({ ctx: c }) {
                 <span>
                   {t('ទំនេរ', 'Free')} {free}
                 </span>
+                {held > 0 && (
+                  <span>
+                    {l('held')} {held}
+                  </span>
+                )}
               </div>
             </Card>
             <Card
-              title={t('ស្ថានភាពតាមភូមិ', 'Occupancy by village')}
-              right={<Go onClick={() => go('rooms')} />}
+              title={'PHUM Dashboard'}
+              right={
+                <Go onClick={() => go(admin ? 'villages' : 'rooms')}>
+                  {admin ? l('villages') : l('rooms')}
+                </Go>
+              }
             >
               {!villages.length ? (
-                <Empty>{t('ភូមិនឹងបង្ហាញនៅទីនេះ ពេលបន្ថែមបន្ទប់។', 'Villages appear when you add rooms.')}</Empty>
+                <Empty>{t('មិនមានភូមិកំពុងប្រើទេ។', 'No active villages.')}</Empty>
               ) : (
                 <>
                   <div className="village head">
@@ -584,34 +772,37 @@ function Dashboard({ ctx: c }) {
                     <span>{t('អ្នកនៅ / ចំណុះ', 'In use / Total')}</span>
                     <span>{t('ទំនេរ', 'Free')}</span>
                   </div>
-                  {villages.map(({ v, n, used, cap }, i) => (
+                  {villages.map(({ id: v, n, used, cap, free: spaces, rate, held: reserved }) => (
                     <button
                       key={v}
-                      className="village"
+                      className={
+                        'village ' +
+                        (!cap ? 'neutral' : !spaces ? 'filled' : rate >= 80 ? 'near' : 'available')
+                      }
                       onClick={() => {
                         go('rooms')
                         c.setVillage(v)
                       }}
                     >
                       <b>
-                        <span className={'blockicon c' + (i % 4)}>
-                          <House />
-                        </span>
-                        {v}
+                        <span className="village-id">{v}</span>
+                        <span>{vLabel(c.registry[v])}</span>
                       </b>
                       <span>{n}</span>
-                      <span className="gauge">
+                      <span className="v-usage">
+                        <span>
+                          {used} / {cap} <small>{rate}%</small>
+                        </span>
                         <i>
-                          <i
-                            style={{
-                              width: (100 * used) / cap + '%',
-                              background: used >= cap ? '#dd867d' : '',
-                            }}
-                          />
+                          <i style={{ width: rate + '%' }} />
                         </i>
-                        {used} / {cap}
                       </span>
-                      <span className="count">{cap - used}</span>
+                      <span
+                        className="v-free"
+                        title={reserved ? l('held') + ' ' + reserved : undefined}
+                      >
+                        {spaces}
+                      </span>
                       <ChevronRight />
                     </button>
                   ))}
@@ -625,6 +816,7 @@ function Dashboard({ ctx: c }) {
           {stay ? (
             <>
               <h2>{roomLabel(stay.room_id)}</h2>
+              {stay.private_use === 1 && <Badge v="private" />}
               <p>
                 {l('checkin')} · {date(stay.arrival, true)}
               </p>
@@ -713,6 +905,14 @@ function Lists({ ctx: c }) {
     run,
     busy,
   } = c
+  if (hr && page === 'rooms') return <Phum c={c} />
+  if (hr && page === 'trail')
+    return (
+      <Card title={l('trail')}>
+        <HistoryList c={c} />
+      </Card>
+    )
+  if (hr && page === 'cleaning') return <Cleaning c={c} />
   const list = (arr, fn) => {
     const m = arr.filter((x) =>
       Object.values(x)
@@ -731,7 +931,8 @@ function Lists({ ctx: c }) {
     inventory: 'addItem',
   }
   const add = fields[page]
-  const villages = [...new Set(d.rooms.map((x) => x.village))]
+  const matchesVillage = (rid) => !village || c.rooms[rid]?.village === village
+  if (page === 'villages' && admin) return <VillageDirectory ctx={c} />
   const filters =
     page === 'rooms'
       ? [
@@ -752,18 +953,26 @@ function Lists({ ctx: c }) {
               ['past', t('ប្រវត្តិ', 'History')],
             ]
           : []
+  if (page === 'importData' && hr) return <ImportData {...{ km, api, ctx: c }} />
   if (page === 'reports')
     return (
       <Card title={t('ទាញយករបាយការណ៍', 'Download reports')}>
         <p>
           {t('ឯកសារ CSV អាចបើកក្នុង Excel ឬ Google Sheets។', 'CSV files open in Excel or Google Sheets.')}
         </p>
+        <VillagePicker ctx={c} />
         <div className="reports">
-          {['Rooms', 'Residents', 'Stays', 'Requests', 'Keys', 'Inventory'].map((n, i) => (
+          {['Rooms', 'Residents', 'Stays', 'Requests', 'Keys', 'Inventory', 'Villages'].map((n, i) => (
             <button
               className="record"
               key={n}
-              onClick={() => run(async () => exportCsv(await api('report', {}), n), 'quiet')}
+              onClick={() =>
+                run(
+                  async () =>
+                    exportCsv(await api('report', { village, language: km ? 'km' : 'en' }), n),
+                  'quiet',
+                )
+              }
             >
               <FileSpreadsheet />
               {
@@ -774,6 +983,7 @@ function Lists({ ctx: c }) {
                   l('requests'),
                   l('keys'),
                   l('inventory'),
+                  l('villages'),
                 ][i]
               }
               <ArrowDownToLine />
@@ -783,7 +993,14 @@ function Lists({ ctx: c }) {
         {admin && <Go onClick={() => go('sync')}>Google Sheets & Drive</Go>}
       </Card>
     )
-  if (page === 'sync') return <Sync ctx={c} />
+  if (page === 'sync' && admin)
+    return (
+      <>
+        <ProfileSync c={c} />
+        <CleaningSync c={c} />
+        {!__PREVIEW__ && <Sync ctx={c} />}
+      </>
+    )
   if (page === 'account')
     return (
       <>
@@ -851,7 +1068,7 @@ function Lists({ ctx: c }) {
       (!village || r.village === village) &&
       (filter === 'all' ||
         (filter === 'offline' && !r.available) ||
-        (r.available && (filter === 'free' ? r.used < r.capacity : r.used === r.capacity))),
+        (r.available && (filter === 'free' ? r.free > 0 : r.free === 0))),
   )
   return (
     <Card
@@ -874,11 +1091,20 @@ function Lists({ ctx: c }) {
             />
           </div>
         )}
-        {page === 'rooms' && (
-          <select aria-label={l('village')} value={village} onChange={(e) => setVillage(e.target.value)}>
-            <option value="">{t('គ្រប់ភូមិ', 'All villages')}</option>
-            {villages.map((v) => (
-              <option key={v}>{v}</option>
+        {['rooms', 'residents', 'keys', 'inventory', 'requests'].includes(page) && hr && (
+          <VillagePicker ctx={c} />
+        )}
+        {page === 'residents' && (
+          <select
+            aria-label={l('resident_type')}
+            value={c.residentFilter}
+            onChange={(e) => c.setResidentFilter(e.target.value)}
+          >
+            <option value="">{t('គ្រប់ប្រភេទ', 'All resident types')}</option>
+            {choices(residentTypes).map((v) => (
+              <option value={v.id} key={v.id}>
+                {v.label}
+              </option>
             ))}
           </select>
         )}
@@ -894,39 +1120,42 @@ function Lists({ ctx: c }) {
       </div>
       {page === 'rooms' && (
         <div className="roomgrid">
-          {list(roomPage, (r) => (
-            <button
-              className={'roomcard ' + (!r.available ? 'dim' : '')}
-              key={r.id}
-              onClick={() => openModal('room', r)}
-            >
-              <div className="row">
-                <span className="blockicon">
-                  <BedDouble />
-                </span>
-                <Badge
-                  v={
-                    !r.available
-                      ? 'offline'
-                      : r.used === r.capacity
-                        ? t('ពេញ', 'Full')
-                        : l('free') + ' ' + (r.capacity - r.used)
-                  }
-                />
-              </div>
-              <h3>{r.number}</h3>
-              <small>
-                {r.village} · {l('building')} {r.building}
-              </small>
-              <progress max={r.capacity} value={r.used} />
-              <div className="row">
-                <span>{l(r.category)}</span>
-                <b>
-                  {r.used} / {r.capacity}
-                </b>
-              </div>
-            </button>
-          ))}
+          {list(
+            roomPage.map((r) => ({ ...r, place: vLabel(c.registry[r.village]) })),
+            (r) => (
+              <button
+                className={'roomcard ' + (!r.available ? 'dim' : '')}
+                key={r.id}
+                onClick={() => openModal('room', r)}
+              >
+                <div className="row">
+                  <span className="blockicon">
+                    <BedDouble />
+                  </span>
+                  <Badge
+                    v={
+                      !r.available
+                        ? 'offline'
+                        : r.private_use
+                          ? 'private'
+                          : r.free === 0
+                            ? t('ពេញ', 'Full')
+                            : l('free') + ' ' + r.free
+                    }
+                  />
+                </div>
+                <h3>{r.number}</h3>
+                <small>{r.place}</small>
+                <progress max={r.capacity} value={r.used} />
+                <div className="row">
+                  <span>{l('occupied')}</span>
+                  <b>
+                    {r.used} / {r.capacity}
+                  </b>
+                </div>
+              </button>
+            ),
+          )}
         </div>
       )}
       {page === 'users' &&
@@ -936,7 +1165,8 @@ function Lists({ ctx: c }) {
             <span>
               <b>{x.name}</b>
               <small>
-                {x.emp} · {x.username}
+                {x.emp} · {x.username} · {translated(residentTypes, x.resident_type)}
+                {' · ' + translated(positions, x.position)}
               </small>
             </span>
             <span>{l(x.role)}</span>
@@ -947,11 +1177,18 @@ function Lists({ ctx: c }) {
       {page === 'residents' &&
         list(
           d.stays
-            .filter((s) => (filter === 'past' ? !!s.departure : !s.departure))
+            .filter(
+              (s) =>
+                matchesVillage(s.room_id) &&
+                (!c.residentFilter || users[s.user_id]?.resident_type === c.residentFilter) &&
+                (filter === 'past' ? !!s.departure : !s.departure),
+            )
             .map((x) => ({
               ...x,
               person: users[x.user_id]?.name,
               employee: users[x.user_id]?.emp,
+              kind: translated(residentTypes, users[x.user_id]?.resident_type),
+              job: translated(positions, users[x.user_id]?.position),
               location: roomLabel(x.room_id),
             })),
           (x) => (
@@ -959,16 +1196,24 @@ function Lists({ ctx: c }) {
               <span>
                 <b>{x.person}</b>
                 <small>
-                  {x.employee} · {l('family')} +{x.family}
+                  {x.employee} · {x.kind}
+                  {x.family > 0 && ' · ' + l('family') + ' +' + x.family}
                 </small>
+                <small>{x.job}</small>
               </span>
               <span>
-                {x.location}
+                {x.location} {x.private_use === 1 && <Badge v="private" />}
                 <small>
                   {date(x.arrival, true)}
                   {x.departure && ' → ' + date(x.departure, true)}
                 </small>
               </span>
+              {hr && (
+                <Go onClick={() => openModal('trail', { id: x.user_id })}>
+                  <History />
+                  {l('trail')}
+                </Go>
+              )}
               {hr && !x.departure && (
                 <Go onClick={() => openModal('newRequest', { user_id: x.user_id, type: 'transfer' })}>
                   {l('newRequest')}
@@ -982,6 +1227,7 @@ function Lists({ ctx: c }) {
           ctx={c}
           list={d.requests.filter(
             (x) =>
+              (matchesVillage(x.room_id) || matchesVillage(x.target)) &&
               (filter === 'all' || (filter === 'open' ? open(x) : !open(x))) &&
               [
                 l(x.type),
@@ -1001,7 +1247,9 @@ function Lists({ ctx: c }) {
       )}
       {page === 'keys' &&
         list(
-          d.keys.map((k) => ({ ...k, person: users[k.user_id]?.name, location: roomLabel(k.room_id) })),
+          d.keys
+            .filter((k) => matchesVillage(k.room_id))
+            .map((k) => ({ ...k, person: users[k.user_id]?.name, location: roomLabel(k.room_id) })),
           (x) => (
             <div className="record wrap" key={x.id}>
               <KeyRound />
@@ -1022,7 +1270,9 @@ function Lists({ ctx: c }) {
         )}
       {page === 'inventory' &&
         list(
-          d.inventory.map((x) => ({ ...x, location: roomLabel(x.room_id) })),
+          d.inventory
+            .filter((x) => matchesVillage(x.room_id))
+            .map((x) => ({ ...x, location: roomLabel(x.room_id) })),
           (x) => (
             <div className="record wrap" key={x.id}>
               <Package />
@@ -1047,6 +1297,17 @@ function Lists({ ctx: c }) {
 function Sync({ ctx: c }) {
   const { d, openModal, run } = c,
     s = d.sync
+  if (__PREVIEW__)
+    return (
+      <Card title="Google Sheets & Drive" right={<Cloud />}>
+        <p>
+          {t(
+            'ទិន្នន័យសាកល្បងរក្សាទុកដាច់ដោយឡែក។ កំណែនេះមិនផ្ញើទិន្នន័យ ឬរូបភាពទៅ Google Sheets និង Drive ទេ។',
+            'This preview stores test records separately. Synchronization with Google Sheets and Drive is off.',
+          )}
+        </p>
+      </Card>
+    )
   return (
     <>
       <Card title="Google Sheets & Drive" right={<Cloud />}>
@@ -1092,7 +1353,11 @@ function Sync({ ctx: c }) {
               </li>
               <li>
                 {t('បើក', 'Open')}{' '}
-                <a href="https://script.google.com/home/projects/create" target="_blank" rel="noreferrer">
+                <a
+                  href="https://script.google.com/home/projects/create"
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   Apps Script ↗
                 </a>{' '}
                 {t(
@@ -1173,6 +1438,103 @@ function PhotoInput() {
     </label>
   )
 }
+function ResidentFields({ person }) {
+  return (
+    <>
+      <Input name="resident_type" opts={choices(residentTypes)} empty value={person?.resident_type} />
+      <Input name="position" opts={choices(positions)} empty value={person?.position} />
+      <small>
+        {t(
+          'ប្រភេទអ្នកស្នាក់នៅអាចចម្រុះគ្នាក្នុងភូមិតែមួយ។ សិទ្ធិស្នាក់នៅម្នាក់ឯងអាស្រ័យលើមុខតំណែង។',
+          'Any resident type can live in any village. Position determines eligibility for private use.',
+        )}
+      </small>
+    </>
+  )
+}
+function AllocationFields({ ctx: c, user, current, record, approve = false }) {
+  const personal = c.users[user]
+  const eligible = c.hr && canLiveAlone(personal?.position)
+  const [solo, setSolo] = useState(eligible && !!record.private_use)
+  const [family, setFamily] = useState(approve ? record.family : current?.family || 0)
+  return (
+    <>
+      {c.hr && personal && (
+        <p className="person-brief">
+          <UserRound />
+          <span>
+            {translated(residentTypes, personal.resident_type)} ·{' '}
+            {translated(positions, personal.position)}
+          </span>
+        </p>
+      )}
+      {eligible && (!approve || record.family === 0) && (
+        <>
+          <Input
+            name="private_use"
+            value={solo ? 1 : 0}
+            opts={[
+              { id: 0, label: l('shared') },
+              { id: 1, label: l('private') },
+            ]}
+            onChange={(e) => {
+              setSolo(e.target.value === '1')
+              if (e.target.value === '1') setFamily(0)
+            }}
+          />
+          {solo && (
+            <small className="private-note">
+              {t(
+                'អាចជ្រើសតែបន្ទប់ទំនេរ។ បន្ទប់នេះនឹងរក្សាទុកសម្រាប់អ្នកស្នាក់នៅម្នាក់រហូតដល់ចាកចេញ ឬផ្លាស់បន្ទប់។',
+                'Only empty rooms are available. The entire room is reserved until transfer or check-out.',
+              )}
+            </small>
+          )}
+        </>
+      )}
+      {!approve &&
+        (!solo ? (
+          <Input
+            name="family"
+            label={l('familyCount')}
+            type="number"
+            min="0"
+            max="30"
+            value={family}
+            onChange={(e) => setFamily(e.target.value)}
+          />
+        ) : (
+          <input type="hidden" name="family" value="0" />
+        ))}
+      {!approve && !solo && (
+        <small className="rp-note">
+          {t(
+            'សូមដាក់ 0 បើស្នាក់នៅម្នាក់ឯង។ កុំរាប់បញ្ចូលបុគ្គលិកក្នុងចំនួនសមាជិកគ្រួសារបន្ថែម។',
+            'Enter 0 for the employee alone. Count only additional family members.',
+          )}
+        </small>
+      )}
+      {c.hr || c.d.rooms.length > 0 ? (
+        <RoomPicker
+          c={c}
+          initial={record.target}
+          currentRoom={current?.room_id}
+          family={family}
+          solo={solo}
+          approve={approve}
+        />
+      ) : (
+        <p className="person-brief">
+          <Users />{' '}
+          {t(
+            'ចំនួនអ្នកស្នាក់នៅសរុប ' + (1 + Number(family)) + ' នាក់។ HR នឹងជ្រើសរើសបន្ទប់។',
+            'Total residents ' + (1 + Number(family)) + '. HR will assign a room.',
+          )}
+        </p>
+      )}
+    </>
+  )
+}
 function Modal({ ctx: c }) {
   const { mode, x } = c.modal,
     { d, me, hr, admin, users, roomLabel, run, busy, msg, openModal, close } = c
@@ -1187,7 +1549,7 @@ function Modal({ ctx: c }) {
     .filter((r) => r.available)
     .map((r) => ({
       id: r.id,
-      label: roomLabel(r.id) + ' · ' + (r.capacity - r.used) + ' ' + t('ទំនេរ', 'free'),
+      label: roomLabel(r.id) + ' · ' + r.free + ' ' + t('ទំនេរ', 'free'),
     }))
   const options = (arr) => arr.map((u) => ({ id: u.id, label: u.name + ' · ' + u.emp }))
   const userOpts = options(d.users.filter((u) => u.active))
@@ -1227,22 +1589,35 @@ function Modal({ ctx: c }) {
     run(
       async () => {
         if (mode === 'connect') {
-          const res = await api('connect', {})
+          const res = await api(
+            x.profiles ? 'profileConnect' : x.clean ? 'cleanConnect' : 'connect',
+            {},
+          )
           setScript(res.script)
           return
         }
-        if (mode === 'disconnect') return api('disconnect', {})
+        if (mode === 'disconnect')
+          return api(x.profiles ? 'profileDisconnect' : x.clean ? 'cleanDisconnect' : 'disconnect', {})
         if (mode === 'passwordChange') return changePw(b, me.username)
+        if (mode === 'residentProfile' || mode === 'addUser') {
+          const contact = readProfile(b)
+          if (contact.phone || contact.emergency || contact.image) b.contact = contact
+          for (const k of Object.keys(b)) if (k.startsWith('profile_')) delete b[k]
+        }
         if (mode === 'addUser' || mode === 'reset') {
           const v = await credential(b.username || x.username, b.password)
           delete b.password
           return api(mode === 'addUser' ? 'user' : 'reset', { ...b, id: x.id, proof: v })
         }
+        if (mode === 'villageAdd' || mode === 'villageEdit') return api('village', { ...b, id: x.id })
+        if (mode === 'residentProfile') return api('residentProfile', { ...b, id: x.id })
         if (mode === 'addRoom') return api('room', { ...b, id: x.id })
         if (mode === 'addKey' || mode === 'returnKey') return api('key', { ...b, id: x.id })
         if (mode === 'addItem')
           return api('inventory', x.id ? { ...b, room_id: x.room_id, item: x.item } : b)
         if (mode === 'newRequest' || mode === 'decision') {
+          if (mode === 'decision' && move && action === 'approve' && (!b.target || !b.villageFilter))
+            throw Error('FULL')
           if (b.file) {
             b.photo = await compress(b.file)
             delete b.file
@@ -1271,10 +1646,58 @@ function Modal({ ctx: c }) {
         </button>
       </div>
       <form onSubmit={submit}>
+        {['villageAdd', 'villageEdit'].includes(mode) && (
+          <>
+            <Input
+              name="km"
+              label={t('ឈ្មោះភូមិជាភាសាខ្មែរ', 'Village name in Khmer')}
+              maxLength={90}
+              value={x.km}
+            />
+            <Input
+              name="en"
+              label={t('ឈ្មោះភូមិជាភាសាអង់គ្លេស', 'Village name in English')}
+              maxLength={90}
+              value={x.en}
+            />
+            <Input
+              name="active"
+              label={l('status')}
+              opts={[
+                { id: 1, label: l('active') },
+                { id: 0, label: l('offline') },
+              ]}
+              value={x.active ?? 1}
+            />
+          </>
+        )}
+        {mode === 'residentProfile' && (
+          <>
+            <p>
+              {x.name} · {x.emp}
+            </p>
+            <div className="pair">
+              <Input
+                name="name_km"
+                optional
+                label={t('ឈ្មោះខ្មែរ', 'Khmer name')}
+                value={x.name_km || (!x.name_en && /[\u1780-\u17ff]/.test(x.name) ? x.name : '')}
+              />
+              <Input
+                name="name_en"
+                optional
+                label={t('ឈ្មោះអង់គ្លេស', 'English name')}
+                value={x.name_en || (!x.name_km && !/[\u1780-\u17ff]/.test(x.name) ? x.name : '')}
+              />
+            </div>
+            <ResidentFields person={x} />
+            <ProfileFields c={c} uid={x.id} optional />
+          </>
+        )}
         {mode === 'room' && (
           <>
             <p>
-              {roomLabel(x.id)} · {l(x.category)}
+              {roomLabel(x.id)} · {l(x.private_use ? 'private' : 'shared')}
             </p>
             <h3>
               {l('occupied')} {x.used} / {x.capacity}
@@ -1287,7 +1710,8 @@ function Modal({ ctx: c }) {
                   <div className="record" key={s.id}>
                     <UserRound />
                     {users[s.user_id]?.name} · {users[s.user_id]?.emp}{' '}
-                    {s.family > 0 ? ' +' + s.family : ''}
+                    {s.family > 0 ? ' +' + s.family : ''} ·{' '}
+                    {translated(residentTypes, users[s.user_id]?.resident_type)}
                   </div>
                 ))}
             {hr && (
@@ -1295,7 +1719,7 @@ function Modal({ ctx: c }) {
                 <Button type="button" icon={PenLine} onClick={() => openModal('addRoom', x)}>
                   {t('កែព័ត៌មាន', 'Edit room')}
                 </Button>
-                {x.available === 1 && x.capacity > x.used && (
+                {x.available === 1 && x.free > 0 && (
                   <Button type="button" onClick={() => openModal('newRequest', { target: x.id })}>
                     {l('newRequest')}
                   </Button>
@@ -1310,18 +1734,18 @@ function Modal({ ctx: c }) {
               <p>{roomLabel(x.id)}</p>
             ) : (
               <>
-                <Input name="village" maxLength={64} />
-                <div className="pair">
-                  <Input name="building" maxLength={40} />
-                  <Input name="number" maxLength={40} />
-                </div>
+                <Input
+                  name="village"
+                  empty
+                  value={c.village}
+                  opts={d.villages.filter((v) => v.active).map((v) => ({ id: v.id, label: vLabel(v) }))}
+                />
+                <Input name="number" maxLength={40} />
+                <small>
+                  {t('លេខបន្ទប់ត្រូវតែមិនស្ទួននៅគ្រប់ភូមិ។', 'Use a unique room number across all villages.')}
+                </small>
               </>
             )}
-            <Input
-              name="category"
-              value={x.category}
-              opts={['shared', 'family', 'men', 'women', 'single']}
-            />
             <div className="pair">
               <Input name="capacity" type="number" min="1" max="200" value={x.capacity || 3} />
               <Input
@@ -1342,6 +1766,12 @@ function Modal({ ctx: c }) {
               {x.emp} · {x.username} · {l(x.role)}
             </p>
             <p>{[x.unit, x.dept].filter(Boolean).join(' / ')}</p>
+            <p>
+              {translated(residentTypes, x.resident_type)} · {translated(positions, x.position)}
+            </p>
+            <Button type="button" icon={PenLine} onClick={() => openModal('residentProfile', x)}>
+              {l('residentProfile')}
+            </Button>
             {me.id !== x.id ? (
               <div className="actions">
                 <Button type="button" icon={KeyRound} onClick={() => openModal('reset', x)}>
@@ -1365,7 +1795,10 @@ function Modal({ ctx: c }) {
         )}
         {mode === 'addUser' && (
           <>
-            <Input name="name" />
+            <div className="pair">
+              <Input name="name_km" label={t('ឈ្មោះខ្មែរ', 'Khmer name')} />
+              <Input name="name_en" label={t('ឈ្មោះអង់គ្លេស', 'English name')} />
+            </div>
             <div className="pair">
               <Input name="emp" maxLength={40} />
               <Input name="role" opts={['staff', 'tech', 'officer', 'admin']} />
@@ -1374,6 +1807,8 @@ function Modal({ ctx: c }) {
               <Input name="unit" optional />
               <Input name="dept" optional />
             </div>
+            <ResidentFields />
+            <ProfileFields c={c} optional />
             <Input
               name="username"
               autoComplete="off"
@@ -1425,26 +1860,7 @@ function Modal({ ctx: c }) {
                   onChange={(e) => setKind(e.target.value)}
                 />
                 {move && (
-                  <>
-                    <Input
-                      name="family"
-                      label={l('familyCount')}
-                      type="number"
-                      min="0"
-                      max="30"
-                      value={current?.family || 0}
-                    />
-                    {roomOpts.length > 0 && (
-                      <Input
-                        name="target"
-                        optional
-                        label={t('បន្ទប់ថ្មី', 'Destination room')}
-                        first={t('អនុញ្ញាតឱ្យ HR ជ្រើសរើស', 'Let HR assign a room')}
-                        opts={roomOpts.filter((r) => r.id !== current?.room_id)}
-                        value={x.target}
-                      />
-                    )}
-                  </>
+                  <AllocationFields key={uid + kind} ctx={c} user={uid} current={current} record={x} />
                 )}
                 {fix && <Input name="item" maxLength={90} />}
                 <Input name="detail" optional={!fix} area />
@@ -1469,6 +1885,7 @@ function Modal({ ctx: c }) {
                 .join(' → ')}
             </p>
             <p>{x.item || l('familyCount') + ' · ' + x.family}</p>
+            {x.private_use === 1 && <Badge v="private" />}
             <p>{x.detail}</p>
             {x.notes && (
               <div className="hint">
@@ -1496,13 +1913,7 @@ function Modal({ ctx: c }) {
                     <Input name="tech" label={l('tech')} opts={techOpts} empty />
                   ) : (
                     move && (
-                      <Input
-                        name="target"
-                        label={l('room')}
-                        opts={roomOpts.filter((o) => o.id !== x.room_id)}
-                        value={x.target}
-                        empty
-                      />
+                      <AllocationFields ctx={c} user={x.user_id} current={current} record={x} approve />
                     )
                   ))}
                 {action === 'approve' && fix && !techOpts.length && (
@@ -1510,9 +1921,11 @@ function Modal({ ctx: c }) {
                 )}
                 {['reject', 'reopen', 'complete'].includes(action) && <Input name="notes" area />}
                 {action === 'complete' && <PhotoInput />}
-                <Submit busy={busy}>
-                  {t('បញ្ជាក់', 'Confirm')} · {l(action)}
-                </Submit>
+                {!(action === 'approve' && move) && (
+                  <Submit busy={busy}>
+                    {t('បញ្ជាក់', 'Confirm')} · {l(action)}
+                  </Submit>
+                )}
               </div>
             )}
           </>
@@ -1557,10 +1970,20 @@ function Modal({ ctx: c }) {
         {mode === 'connect' &&
           (!script ? (
             <p>
-              {t(
-                'កូដនេះមានសិទ្ធិអានរបាយការណ៍ និងរូបភាពទាំងអស់។ កូដចាស់នឹងត្រូវបានបិទ។',
-                'This script can read all reports and photos. Generating it revokes any earlier script.',
-              )}
+              {x.profiles
+                ? t(
+                    'កូដនេះអាចអានរូបថត លេខទំនាក់ទំនង និងព័ត៌មានស្នាក់នៅ។ ប្រើតែក្នុងគណនី Google ឯកជនរបស់ HR។ កូដមុនសម្រាប់ព័ត៌មាននេះនឹងឈប់ដំណើរការ។',
+                    'This private script can read resident photos, phone numbers and stay details. Use only the HR folder owner’s Google account. This replaces the previous resident script.',
+                  )
+                : x.clean
+                  ? t(
+                      'កូដនេះចម្លងតែកំណត់ត្រា និងរូបភាពសម្អាត។ កូដសម្អាតចាស់នឹងឈប់ដំណើរការ។',
+                      'This script can read cleaning records and evidence only. It revokes the previous cleaning script.',
+                    )
+                  : t(
+                      'កូដនេះអាចអានរបាយការណ៍ទូទៅ និងរូបភាពថែទាំ។ កូដចាស់នឹងត្រូវបានបិទ។',
+                      'This script exports general reports and maintenance photos. It replaces the previous general export.',
+                    )}
             </p>
           ) : (
             <>
@@ -1608,7 +2031,9 @@ function App() {
     [modal, setModal] = useState(),
     [search, setSearch] = useState(''),
     [village, setVillage] = useState(''),
+    [residentFilter, setResidentFilter] = useState(''),
     [filter, setFilter] = useState('all'),
+    [receipt, setReceipt] = useState(null),
     [rail, setRail] = useState(false)
   km = language
   const toggle = (v) => {
@@ -1622,20 +2047,29 @@ function App() {
   }, [language])
   const go = (k) => {
     setPage(k)
+    setReceipt(null)
     setSearch('')
     setFilter('all')
     setVillage('')
+    setResidentFilter('')
     setMsg('')
     setModal(null)
     window.scrollTo({ top: 0 })
   }
   const logout = async () => {
+    if (busy) return
+    setBusy(true)
+    ticket.current++
     try {
       await api('logout', {})
+      ticket.current++
       go('home')
       setD(null)
+      setRail(false)
     } catch {
       setMsg('ERROR')
+    } finally {
+      setBusy(false)
     }
   }
   const ticket = useRef(0)
@@ -1715,37 +2149,59 @@ function App() {
       </div>
     )
   if (!d || d.reset) return <Login {...{ data: d, toggle, doIt: run, busy, msg, clear: logout }} />
-  const me = d.me,
+  const localized = (u) => ({ ...u, name: withName(u, km) })
+  const roster = d.users.map(localized)
+  const me = localized(d.me),
     admin = me.role === 'admin',
     hr = hrRoles.includes(me.role)
-  const rooms = rows(d.rooms),
-    users = rows(d.users)
+  const registry = rows(d.villages),
+    rooms = rows(d.rooms),
+    users = rows(roster)
   const roomLabel = (id, alt) => {
     let r = rooms[id]
-    return r ? [r.village, r.building, r.number].join(' / ') : alt || '—'
+    return r ? [vLabel(registry[r.village]), r.number].join(' / ') : alt || '—'
   }
   const active = d.rooms.filter((r) => r.available),
     allCap = active.reduce((a, r) => a + r.capacity, 0),
     used = active.reduce((a, r) => a + r.used, 0),
-    free = allCap - used
+    free = active.reduce((a, r) => a + r.free, 0)
   const pending = d.requests.filter(open),
     stay = d.stays.find((x) => !x.departure && x.user_id === me.id)
   const nav = [
     'home',
     'menu',
     'rooms',
-    ...(hr ? ['residents'] : []),
+    ...(hr ? ['residents', 'trail', 'cleaning'] : []),
     'requests',
     'keys',
     'inventory',
-    ...(hr ? ['reports'] : []),
-    ...(admin ? ['users', 'sync'] : []),
+    ...(hr ? ['importData', 'reports'] : []),
+    ...(admin ? ['villages', 'users', 'sync'] : []),
     'account',
   ]
   const ctx = {
+    t,
+    l,
+    km,
+    api,
+    date,
+    compress,
+    Input,
+    Button,
+    Card,
+    Submit,
+    VillagePicker,
+    exportCsv,
+    vLabel,
+    choices,
+    receipt,
+    setReceipt,
+    registry,
+    residentFilter,
+    setResidentFilter,
     page,
     go,
-    d,
+    d: { ...d, users: roster, me },
     hr,
     admin,
     me,
@@ -1771,6 +2227,7 @@ function App() {
     run,
     msg,
     logout,
+    refresh,
     nav,
   }
   const link = (k) => {
@@ -1783,7 +2240,7 @@ function App() {
         aria-current={page === k ? 'page' : undefined}
       >
         <I />
-        {l(k)}
+        {k === 'rooms' && hr ? 'PHUM Dashboard' : l(k)}
         {k === 'requests' && pending.length > 0 && <span className="count">{pending.length}</span>}
       </button>
     )
@@ -1799,7 +2256,7 @@ function App() {
           {nav.map((k) => (
             <div key={k}>
               {k === 'requests' && <small>{t('ការងារប្រចាំថ្ងៃ', 'Daily tasks')}</small>}
-              {k === 'reports' && <small>{t('គ្រប់គ្រងទិន្នន័យ', 'Data')}</small>}
+              {k === 'importData' && <small>{t('គ្រប់គ្រងទិន្នន័យ', 'Data')}</small>}
               {link(k)}
             </div>
           ))}
@@ -1821,7 +2278,10 @@ function App() {
           <button className="moblogo" onClick={() => go('home')}>
             <Logo />
           </button>
-          <h2>{l(page)}</h2>
+          <h2>
+            {page === 'rooms' && hr ? 'PHUM Dashboard' : l(page)}
+            {__PREVIEW__ && <span className="test-flag">{t('សាកល្បង', 'Preview')}</span>}
+          </h2>
           <span className="today">
             <CalendarDays />
             {date(new Date(), true)}
@@ -1837,6 +2297,16 @@ function App() {
           <button className="userbtn" onClick={() => go('account')} aria-label={l('account')}>
             <Avatar me={me} />
           </button>
+          <button
+            className="sign-out"
+            title={l('signout')}
+            aria-label={l('signout')}
+            disabled={busy}
+            onClick={logout}
+          >
+            <LogOut aria-hidden="true" />
+            <span>{l('signout')}</span>
+          </button>
         </header>
         <div className={'content ' + (page === 'home' ? 'overview' : '')}>
           {!modal && <Notice msg={msg} />}
@@ -1844,7 +2314,22 @@ function App() {
         </div>
       </main>
       <nav className="bottom">{['home', 'menu', 'rooms', 'requests', 'account'].map(link)}</nav>
-      {modal && <Modal key={modal.mode} ctx={ctx} />}
+      {modal &&
+        (hr && modal.mode === 'residentEdit' ? (
+          <ResidentEdit c={ctx} Pop={Pop} />
+        ) : hr && modal.mode === 'room' ? (
+          <RoomDetail c={ctx} />
+        ) : hr && modal.mode === 'place' ? (
+          <Placement c={ctx} />
+        ) : hr && modal.mode === 'trail' ? (
+          <Pop c={ctx} title={l('trail')}>
+            <HistoryList c={ctx} />
+          </Pop>
+        ) : hr && ['cleanPlan', 'cleanActual'].includes(modal.mode) ? (
+          <CleanForm c={ctx} />
+        ) : (
+          <Modal key={modal.mode} ctx={ctx} />
+        ))}
     </div>
   )
 }
