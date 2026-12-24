@@ -16,12 +16,13 @@ A Khmer and English web app for staff housing. The phone layout has a bottom nav
 
 | Role | Access |
 | --- | --- |
-| HR Manager | Create, disable and reset accounts, manage rooms, review and approve requests, assign technicians, inspect recent activity and connect Google exports |
+| HR Manager | Create, disable and reset accounts, manage rooms, approve inspected repairs, approve housing and assign item replacements, inspect recent activity and connect Google exports |
 | HR Officer | Manage rooms, review or reject requests, manage keys and inventory, view residents and export reports |
 | Staff | Request housing and view personal stays, keys, requests and room inventory. View availability in their own village. |
+| Maintenance Manager | Assign and reassign approved repairs, set deadlines and view progress |
 | Technician | Staff access plus assigned repair jobs and completion photos |
 
-HR can submit a request for an employee. The review and approval are separate actions. A manager can also perform the review. Capacity includes additional family members. For requests, check-in, transfer and check-out happen on final approval. HR can also make a direct placement on a room card. A failed transfer leaves the original stay intact. The room categories are labels for HR to consider during placement.
+HR can submit a request for an employee. The review and approval are separate actions. For a repair the HR Officer must inspect first. Only then can the HR Manager approve and forward it to the maintenance lead. The assigned technician accepts and completes the job with a result and a new photo. Completion issues the alert immediately. Closing the ticket is optional. A manager can still review housing requests. Capacity includes additional family members. For requests, check-in, transfer and check-out happen on final approval. HR can also make a direct placement on a room card. A failed transfer leaves the original stay intact. The room categories are labels for HR to consider during placement.
 
 New passwords are set at first sign-in. Temporary passwords expire after seven days. Sessions expire after eight hours, or fifteen minutes during initial password change. There is no public registration. Managers should retain a second authorized manager for recovery. A manager can reset another account, ending its sessions. Never put live credentials, Google export scripts, employee data or photos into Git.
 
@@ -130,3 +131,19 @@ The Employees template adds Contact Number, Emergency Contact Number and Photo F
 Configure `DOC_FOLDER`, `EMPLOYEE_FOLDER`, `FAMILY_FOLDER`, `ARCHIVE_FOLDER` and `PROFILE_SHEET` in the Worker environment. The three child folders and the spreadsheet must be directly in Staff Accommodation Doc. Use an owner-only Google account and the prepared Resident Profiles and Archived Photos tabs. Do not manually edit generated rows or share this copy. The Google connection is separate from the cleaning and general exports.
 
 In Data & photos, choose Generate resident script as HR Manager. Copy the script only into a private Google Apps Script project owned by the same account. Save and run `install`, then authorize. Each scheduled run refreshes the rows and processes up to 25 images, so large batches may take multiple runs. The script contains a credential. Keep it out of source control. Disconnect in the app to revoke it and remove its clock trigger in Apps Script. Existing Google copies remain in the owner account.
+
+## Approvals preview
+
+Run `npm run preview` with Node 24 to generate `review/Staff_Accommodation_Preview.html`. Open it in a current Chrome or Edge browser. Use fictional details and sample photos only. This self-contained file loads an isolated SQLite database in the browser. It keeps local changes in IndexedDB when available. Each build has its own test data. The account picker and prefilled password exist in this trial only. Network connections are disabled. Real sign-in and real messaging remain separate.
+
+- Start as staff in SS18, or use newstaff to request housing.
+- Switch to officer, manager, lead and tech in order to process MR-0027. The assigned technician must accept before completion. Supply a result and an after photo. A staff member or HR Manager can reopen a case for another inspection cycle.
+- Check Telegram Alert as HR. View a message snapshot, download its PNG or prepare a reminder. Reports provides three CSV exports. Direct request links always require authorization.
+
+## Upgrading an existing installation after review
+
+1. Take a D1 recovery point. Rehearse on a copy at migrations 001 through 005. Apply only `server/migrations/006-approvals.sql` to upgrade. Keep PEPPER, current bindings, sessions, accounts, photos and Google configuration intact. Never run the seed or full schema against an existing installation. No old alert is replayed.
+2. Deploy the matching frontend and Cloudflare Worker with the generated `resvg.wasm` included as a compiled WebAssembly module next to `worker.mjs`. Keep external alerts disabled until tested. Compare counts, active stays, photo access and room capacity. To roll back, stop new submissions, disable dispatch, retain all tables and reconcile any cases in new states before switching back. Retain the recovery point.
+3. HR Managers can create a Maintenance Manager account or explicitly promote an available technician. Existing technicians retain their roles. For a legacy repair with no verified officer review, return it for correction and send it through inspection. Existing working jobs can be finished by their assigned technician.
+4. Configure TELEGRAM_BOT_TOKEN as a Worker secret, TELEGRAM_GROUP_ID for one private group, TELEGRAM_LABEL for its display name and PUBLIC_BASE for the HTTPS application origin. Keep secrets out of source code and the browser. Enable TELEGRAM_ENABLED=1 only after a controlled test. A scheduled Worker trigger every few minutes handles deferred jobs. Known failures retry up to three automatic attempts. Verify uncertain outcomes in the group first to avoid sending twice. Only new alert jobs are eligible. Manual reminders require an internal reason.
+5. In Data & photos open the repairs add-on. Append the code to the private housing Apps Script with BOOK, pull and syncHousing. Run installRepairSync once. It runs an initial copy and adds a 15-minute trigger. The add-on protects unrecognized tabs and uses stable IDs to update its own three tabs. Photos is read for Drive links. Missing links resolve on a later pass after the regular photo sync. Keep the general export key private and replace any exposed key before enabling the add-on.

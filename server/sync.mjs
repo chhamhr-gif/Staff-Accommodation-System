@@ -131,7 +131,7 @@ export async function snapshot(db, village = '', language = 'en') {
     rooms.length,
     current.reduce((v, x) => v + x.family + 1, 0),
     rooms.reduce((v, x) => v + spaces(x), 0),
-    requests.filter((x) => !['closed', 'rejected', 'cancelled'].includes(x.state)).length,
+    requests.filter((x) => !['closed', 'rejected', 'cancelled', 'done'].includes(x.state)).length,
   ]
   return { tabs, headers: cols, summary }
 }

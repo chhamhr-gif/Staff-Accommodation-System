@@ -1,3 +1,4 @@
+import { asset } from './request-art.js'
 import { BulkPhotos } from './Profiles.jsx'
 import { importFile } from './import-workbook.js'
 import { useRef, useState, useMemo } from 'react'
@@ -85,7 +86,10 @@ const messages = {
   STAY: ['ពិនិត្យលេខស្នាក់នៅ និងថ្ងៃចេញ', 'Check the Stay ID and check-out date'],
   KEY_EXISTS: ['សោនេះបានប្រគល់រួចហើយ', 'This key is already issued'],
   KEY_PERIOD: ['ថ្ងៃប្រគល់សោត្រូវនៅក្នុងរយៈពេលស្នាក់នៅ', 'Issue date must fall within the stay'],
-  KEY_END: ['បំពេញថ្ងៃបញ្ចប់សម្រាប់តែសោដែលបានសង ឬបាត់', 'Enter an end date only for returned or lost keys'],
+  KEY_END: [
+    'បំពេញថ្ងៃបញ្ចប់សម្រាប់តែសោដែលបានសង ឬបាត់',
+    'Enter an end date only for returned or lost keys',
+  ],
   ITEM_EXISTS: ['សម្ភារៈនេះមានក្នុងបន្ទប់រួចហើយ', 'Item already recorded in this room'],
   STALE: ['ទិន្នន័យបានផ្លាស់ប្តូរ។ សូមជ្រើសឯកសារម្តងទៀត។', 'Data has changed. Select your file again.'],
   ERROR: [
@@ -149,7 +153,7 @@ export default function ImportData({ ctx, km, api }) {
     e.preventDefault()
     try {
       setError(null)
-      const f = await importFile(ctx.d.villages, km, sample)
+      const f = await importFile(ctx.d.villages, km, sample, asset)
       const a = document.createElement('a')
       a.href = URL.createObjectURL(f)
       a.download = f.name
@@ -165,7 +169,7 @@ export default function ImportData({ ctx, km, api }) {
     setProgress('check')
     try {
       if (sample) {
-        file = await importFile(ctx.d.villages, km, true)
+        file = await importFile(ctx.d.villages, km, true, asset)
       }
       const rows = await readUpload(file)
       const denied = Object.keys(rows).find((n) => !allowed.includes(n))
@@ -216,7 +220,9 @@ export default function ImportData({ ctx, km, api }) {
       <div>
         {(error.sheet || error.row) && (
           <b>
-            {[error.sheet, error.row && t('ជួរទី ', 'Row ') + error.row].filter(Boolean).join(' · ')}{' '}
+            {[error.sheet, error.row && t('ជួរទី ', 'Row ') + error.row]
+              .filter(Boolean)
+              .join(' · ')}{' '}
           </b>
         )}
         {message(error.message)}
@@ -368,7 +374,10 @@ export default function ImportData({ ctx, km, api }) {
                   <tr key={row} className={errors ? 'problem-row' : ''}>
                     <th>{row}</th>
                     {values.map((v, i) => (
-                      <td key={i} className={errors?.some((e) => e.field === i) ? 'problem-cell' : ''}>
+                      <td
+                        key={i}
+                        className={errors?.some((e) => e.field === i) ? 'problem-cell' : ''}
+                      >
                         {v || '—'}
                       </td>
                     ))}
@@ -440,7 +449,7 @@ export default function ImportData({ ctx, km, api }) {
         <div className="import-categories">{allowed.map(title).join(' · ')}</div>
         <a
           className="template-download"
-          href={'/api/workbook/' + blankFile}
+          href={asset('/api/workbook/' + blankFile)}
           download={blankFile}
           onClick={(e) => download(e, false)}
         >
@@ -463,7 +472,10 @@ export default function ImportData({ ctx, km, api }) {
                 </option>
               ))}
             </select>
-            <button onClick={() => csvTemplate(csv)} title={t('ទាញយកគំរូ CSV', 'Download CSV template')}>
+            <button
+              onClick={() => csvTemplate(csv)}
+              title={t('ទាញយកគំរូ CSV', 'Download CSV template')}
+            >
               <Download /> CSV
             </button>
           </div>
@@ -517,7 +529,10 @@ export default function ImportData({ ctx, km, api }) {
         </button>
         {!ctx.admin && (
           <small>
-            {t('មន្ត្រី HR អាចនាំចូលបន្ទប់ សោ និងសម្ភារៈ។', 'HR officers can import rooms, keys and inventory.')}
+            {t(
+              'មន្ត្រី HR អាចនាំចូលបន្ទប់ សោ និងសម្ភារៈ។',
+              'HR officers can import rooms, keys and inventory.',
+            )}
           </small>
         )}
       </section>
@@ -539,7 +554,7 @@ export default function ImportData({ ctx, km, api }) {
           <div className="practice-buttons">
             <a
               className="go"
-              href={'/api/workbook/' + sampleFile}
+              href={asset('/api/workbook/' + sampleFile)}
               download={sampleFile}
               onClick={(e) => download(e, true)}
             >

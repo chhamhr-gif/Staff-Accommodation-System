@@ -10,7 +10,8 @@ if (process.env.VERCEL) copyFileSync(decoder, 'dist/heic.js')
 else writeFileSync('dist/heic.js.gz', gzipSync(readFileSync(decoder), { level: 9 }))
 copyFileSync('node_modules/heic-to/LICENSE', 'dist/heic-license.txt')
 // Only the Worker serves the authenticated workbook endpoint.
-if (process.env.VERCEL) for (const f of [blankFile, sampleFile]) rmSync('dist/' + f, { force: true })
+if (process.env.VERCEL)
+  for (const f of [blankFile, sampleFile]) rmSync('dist/' + f, { force: true })
 for (const [family, file] of [
   ['inter', 'inter-latin'],
   ['noto-sans-khmer', 'noto-sans-khmer-khmer'],
@@ -33,8 +34,12 @@ await build({
   },
   target: ['es2022'],
 })
+mkdirSync('.wrangler', { recursive: true })
+copyFileSync('node_modules/@resvg/resvg-wasm/index_bg.wasm', '.wrangler/resvg.wasm')
 await build({
-  entryPoints: ['server/worker.mjs'],
+  entryPoints: ['server/cloud.mjs'],
+  loader: { '.ttf': 'binary', '.png': 'dataurl' },
+  external: ['./resvg.wasm'],
   bundle: true,
   format: 'esm',
   outfile: '.wrangler/worker.mjs',

@@ -17,7 +17,8 @@ import {
 import { unzipSync } from 'fflate'
 import { relations } from '../server/contact.mjs'
 import './profiles.css'
-const photoPath = (id) => '/api/portrait/' + encodeURIComponent(id)
+import { asset } from './request-art.js'
+const photoPath = (id) => asset('/api/portrait/' + encodeURIComponent(id))
 const limit = 18 * 1024 * 1024
 const photoOf = (c, uid, slot = 0) =>
   c.d.directory?.pictures.find((p) => p.user_id === uid && p.slot === slot && !p.archived)
@@ -42,7 +43,7 @@ function crop(source, zoom = 1, x = 50, y = 50) {
   }
   throw Error('PHOTO')
 }
-async function decode(file) {
+export async function decode(file) {
   if (!file?.size || file.size > limit || /svg/i.test(file.type) || /\.svgz?$/i.test(file.name))
     throw Error('PHOTO')
   const load = async (blob) => {
@@ -224,7 +225,11 @@ function PhotoField({ c, prefix, existing }) {
               <Camera />
               {t('ថតរូប', 'Camera')}
             </button>
-            <button type="button" disabled={loading || camera} onClick={() => upload.current.click()}>
+            <button
+              type="button"
+              disabled={loading || camera}
+              onClick={() => upload.current.click()}
+            >
               <ImagePlus />
               {t('ជ្រើសរូបថត', 'Upload photo')}
             </button>
@@ -429,8 +434,12 @@ export function Household({ c, s, compact = false }) {
       {Array.from({ length: 1 + s.family }, (_, slot) => {
         const p = photoOf(c, u.id, slot),
           person = slot ? memberOf(c, s.id, slot) : contactOf(c, u.id)
-        const name = slot ? localName(c, person) || t('សមាជិកគ្រួសារ ', 'Family member ') + slot : u.name
-        const role = slot ? relations[person?.relation]?.[c.km ? 0 : 1] || t('គ្រួសារ', 'Family') : u.emp
+        const name = slot
+          ? localName(c, person) || t('សមាជិកគ្រួសារ ', 'Family member ') + slot
+          : u.name
+        const role = slot
+          ? relations[person?.relation]?.[c.km ? 0 : 1] || t('គ្រួសារ', 'Family')
+          : u.emp
         const phone = (n, isEmergency = false) => (
           <a href={'tel:' + n} className="pf-phone">
             <span>
@@ -491,9 +500,16 @@ export function ResidentEdit({ c, Pop }) {
       submit={submit}
     >
       <div className="ph-summary">
-        {employee.emp} · {employee.name} {slot ? ' / ' + t('សមាជិកគ្រួសារ ', 'Family member ') + slot : ''}
+        {employee.emp} · {employee.name}{' '}
+        {slot ? ' / ' + t('សមាជិកគ្រួសារ ', 'Family member ') + slot : ''}
       </div>
-      <ProfileFields c={c} uid={user_id} stay={stay.id} slot={slot} couple={room.kind === 'couple'} />
+      <ProfileFields
+        c={c}
+        uid={user_id}
+        stay={stay.id}
+        slot={slot}
+        couple={room.kind === 'couple'}
+      />
       <div className="actions">
         <button className="secondary" type="button" onClick={() => c.openModal('room', room)}>
           {t('ត្រឡប់ទៅបន្ទប់', 'Back to room')}
@@ -524,7 +540,9 @@ export function ArchiveList({ c, uid }) {
                 <b>{name}</b>
                 <small>
                   {c.rooms[stay?.room_id]?.number || '—'} ·{' '}
-                  {p.reason === 'checkout' ? t('បានចាកចេញ', 'Checked out') : t('បានប្ដូររូប', 'Replaced')}
+                  {p.reason === 'checkout'
+                    ? t('បានចាកចេញ', 'Checked out')
+                    : t('បានប្ដូររូប', 'Replaced')}
                 </small>
                 <small>{c.date(p.archived, true)}</small>
               </figcaption>
@@ -770,10 +788,16 @@ export function ProfileSync({ c }) {
       {sync.folder ? (
         <>
           <ol>
-            <li>{t('បង្កើត និងចម្លងកូដឯកជនខាងក្រោម។', 'Generate and copy the private script below.')}</li>
+            <li>
+              {t('បង្កើត និងចម្លងកូដឯកជនខាងក្រោម។', 'Generate and copy the private script below.')}
+            </li>
             <li>
               {t('ប្រើគណនីម្ចាស់ថត បើក', 'As folder owner, open')}{' '}
-              <a target="_blank" rel="noreferrer" href="https://script.google.com/home/projects/create">
+              <a
+                target="_blank"
+                rel="noreferrer"
+                href="https://script.google.com/home/projects/create"
+              >
                 Google Apps Script
               </a>
               {t(' រួចបិទភ្ជាប់កូដជំនួសកូដដើម។', ' and replace the starter code.')}

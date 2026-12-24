@@ -20,7 +20,13 @@ async function fixture() {
     return async function call(op, data, status = 200, extra = {}) {
       const req = new Request(origin + '/api/' + op, {
         method: data ? 'POST' : 'GET',
-        headers: { cookie, origin, 'Content-Type': 'application/json', 'X-Staff-App': '1', ...extra },
+        headers: {
+          cookie,
+          origin,
+          'Content-Type': 'application/json',
+          'X-Staff-App': '1',
+          ...extra,
+        },
         body: data ? JSON.stringify(data) : undefined,
       })
       const res = await worker.fetch(req, env)
@@ -141,7 +147,10 @@ test('Two-step check-in, capacity, key control, transfer and check-out are atomi
   assert.equal((await user2.call('state')).stays.length, 0)
 })
 test('Maintenance assignment, private images, reopen, reports, Google export and revocation', async () => {
-  const { manager: m, invite, client } = await fixture()
+  const { manager: m, invite, client, env } = await fixture()
+  env.PREVIEW = '1'
+  const officer = await invite('officer', 'inspector'),
+    chief = await invite('lead', 'chief')
   const a = await invite('staff', 'A'),
     b = await invite('staff', 'B'),
     tech = await invite('tech', 'T')
@@ -158,7 +167,13 @@ test('Maintenance assignment, private images, reopen, reports, Google export and
   let id = (await m('state')).requests[0].id
   await m('decision', { id, version: 1, action: 'review' })
   await m('decision', { id, version: 2, action: 'approve', target: room })
-  const request = { type: 'repair', item: 'Fan', detail: 'Fan stopped' }
+  const request = {
+    type: 'repair',
+    item: 'fan',
+    detail: 'កង្ហារឈប់ដំណើរការ',
+    key: 'test-key-repair-001',
+  }
+  await a.call('request', { ...request, item: 'unknown', photo: jpeg }, 400)
   await a.call('request', request, 400)
   await a.call('request', { ...request, photo: jpeg })
   let state = await a.call('state')
@@ -167,14 +182,64 @@ test('Maintenance assignment, private images, reopen, reports, Google export and
   await b.call('photo/' + pid, null, 403)
   await a.call('photo/' + pid)
   await tech.call('photo/' + pid, null, 403)
-  await m('decision', { id, version: 1, action: 'review' })
+  assert.equal((await a.call('request', { ...request, photo: jpeg })).id, id)
+  assert.equal((await chief.call('state')).directory, undefined)
+  assert.equal((await chief.call('state')).requests.length, 0)
+  await chief.call('photo/' + pid, null, 403)
+  await m('decision', { id, version: 1, action: 'review' }, 403)
+  await officer.call('decision', { id, version: 1, action: 'review', notes: 'Inspected' })
+  await chief.call('decision', { id, version: 2, action: 'assign', tech: tech.id }, 403)
+  await officer.call('decision', { id, version: 2, action: 'approve' }, 403)
   await m('decision', { id, version: 2, action: 'approve', tech: tech.id })
+  assert.equal((await chief.call('state')).requests[0].tech, null)
+  const assign = { id, version: 3, action: 'assign', tech: tech.id, deadline: '2099-01-01' }
+  await m('decision', assign, 403)
+  await chief.call('decision', assign)
+  await chief.call('decision', assign, 409)
   await tech.call('photo/' + pid)
-  await tech.call('decision', { id, version: 3, action: 'accept' })
-  await tech.call('decision', { id, version: 4, action: 'complete', notes: 'Fixed', photo: jpeg })
-  await a.call('decision', { id, version: 5, action: 'reopen', notes: 'Not yet' })
-  await tech.call('decision', { id, version: 6, action: 'complete', notes: 'Replaced', photo: jpeg })
-  await a.call('decision', { id, version: 7, action: 'close' })
+  await tech.call('decision', { id, version: 4, action: 'accept' })
+  const complete = { id, version: 5, action: 'complete', notes: 'បានជួសជុល' }
+  await chief.call('decision', { ...complete, photo: jpeg }, 403)
+  await tech.call('decision', complete, 400)
+  await tech.call('decision', { ...complete, photo: jpeg })
+  await tech.call('decision', { ...complete, photo: jpeg }, 409)
+  const hrState = await m('state')
+  const job = hrState.jobs.find((j) => j.req === id && j.version === 6)
+  assert.equal(job.status, 'preview')
+  const card = (await m('alertPreview', { id, job: job.id })).card
+  assert.ok(card.before && card.after && card.complete)
+  await tech.call('alertPreview', { id }, 403)
+  const reminder = { id, version: 6, reason: 'Internal only', key: 'reminder-trial-002' }
+  await a.call('remind', reminder, 403)
+  await officer.call('remind', { ...reminder, version: 5 }, 409)
+  await officer.call('remind', reminder)
+  await officer.call('remind', reminder)
+  const messages = (await m('state')).jobs.filter((j) => j.req === id && j.kind === 'manual')
+  assert.equal(messages.length, 1)
+  assert.ok(
+    !(await m('alertPreview', { id, job: messages[0].id })).card.caption.includes('Internal only'),
+  )
+  assert.equal((await tech.call('state')).jobs.length, 0)
+  await a.call('decision', { id, version: 6, action: 'reopen', notes: 'Not yet' })
+  await tech.call(
+    'decision',
+    { id, version: 7, action: 'complete', notes: 'Replaced', photo: jpeg },
+    403,
+  )
+  await officer.call('decision', { id, version: 7, action: 'review' })
+  await m('decision', { id, version: 8, action: 'approve' })
+  await chief.call('decision', { ...assign, version: 9 })
+  await tech.call('decision', { id, version: 10, action: 'accept' })
+  await tech.call('decision', { ...complete, version: 11, photo: jpeg })
+  await a.call('decision', { id, version: 12, action: 'close' })
+  const exports = await m('repairReport', {})
+  assert.equal(exports.tabs['Repair History'].length, 13)
+  assert.equal(exports.tabs['Repair Requests'][0].at(-1), 2)
+  assert.equal((await m('alertPreview', { id, job: job.id })).card.after, card.after)
+  for (const [k, rows] of Object.entries(exports.tabs))
+    for (const row of rows) assert.equal(row.length, exports.headers[k].length)
+  await tech.call('repairReport', {}, 403)
+  new vm.Script((await m('repairAddon', {})).script)
   const exp = await m('report', {})
   assert.deepEqual(exp.summary, [1, 1, 1, 0])
   assert.equal(exp.tabs.Photos.length, 3)
@@ -187,6 +252,11 @@ test('Maintenance assignment, private images, reopen, reports, Google export and
     headers = { Authorization: 'Bearer ' + key }
   const svc = client()
   await svc('sync', null, 403)
+  await svc('sync/repairs', null, 403)
+  const repairs = await svc('sync/repairs', null, 200, headers)
+  assert.deepEqual(repairs.tabs, exports.tabs)
+  await svc('sync/repairs/ok', {}, 200, headers)
+  assert.ok((await m('state')).sync.repairsTime)
   const gs = await svc('sync', null, 200, headers)
   assert.deepEqual(gs.summary, exp.summary)
   assert.equal(gs.headers.Rooms[2], 'Building')
@@ -199,6 +269,26 @@ test('Maintenance assignment, private images, reopen, reports, Google export and
   assert.ok((await m('state')).sync.time)
   await m('disconnect', {})
   await svc('sync', null, 403, headers)
+  await svc('sync/repairs', null, 403, headers)
+  const replacement = await a.call('request', {
+    type: 'replace',
+    item: 'ថ្មី',
+    detail: 'ស្នើប្ដូរសម្ភារៈ',
+    photo: jpeg,
+  })
+  const item = { id: replacement.id }
+  await officer.call('decision', { ...item, version: 1, action: 'review' })
+  await m('decision', { ...item, version: 2, action: 'approve', tech: tech.id })
+  await tech.call('decision', { ...item, version: 3, action: 'accept' })
+  await tech.call('decision', {
+    ...item,
+    version: 4,
+    action: 'complete',
+    photo: jpeg,
+    notes: 'រួចរាល់',
+  })
+  const closed = await a.call('decision', { ...item, version: 5, action: 'close' })
+  assert.equal(closed.state, 'closed')
 })
 
 test('Six villages, unique room numbers, separate HR permissions and optional private occupancy', async () => {
@@ -240,7 +330,9 @@ test('Six villages, unique room numbers, separate HR permissions and optional pr
   )
   const allocate = async (person, type, room, private_use = 0) => {
     await m('request', { type, user_id: person.id, target: room?.id, private_use })
-    const r = (await m('state')).requests.find((v) => v.state === 'pending' && v.user_id === person.id)
+    const r = (await m('state')).requests.find(
+      (v) => v.state === 'pending' && v.user_id === person.id,
+    )
     await m('decision', { id: r.id, version: 1, action: 'review' })
     await m('decision', { id: r.id, version: 2, action: 'approve' })
   }
@@ -277,7 +369,9 @@ test('Six villages, unique room numbers, separate HR permissions and optional pr
     [2, 4],
   )
   assert.deepEqual(
-    (await m('report', { village: 'V02', language: 'km' })).tabs.Residents.map((r) => r.at(-3)).sort(),
+    (await m('report', { village: 'V02', language: 'km' })).tabs.Residents.map((r) =>
+      r.at(-3),
+    ).sort(),
     ['កម្មករសំណង់', 'ថ្នាក់គ្រប់គ្រង'].sort(),
   )
   await m('village', { km: 'ភូមិសាកល្បង', en: 'TEST VILLAGE', active: 1 })
@@ -323,7 +417,11 @@ test('Direct HR operations preserve history, reject double booking and enforce r
   assert.equal(state.requests.find((r) => r.user_id === p.id).actor, officer)
   const s = state.stays.find((s) => s.user_id === p.id)
   await hr('placement', { ...add, people: [person('P3')] }, 409)
-  await hr('placement', { ...add, kind: 'shared', target: room('LH01'), people: [{ id: p.id }] }, 409)
+  await hr(
+    'placement',
+    { ...add, kind: 'shared', target: room('LH01'), people: [{ id: p.id }] },
+    409,
+  )
   const move = { type: 'transfer', stay_id: s.id, target: room('LH01'), detail: 'Team change' }
   await hr('key', { user_id: p.id, tag: 'SS22-1' })
   await hr('placement', move, 409)
@@ -339,7 +437,11 @@ test('Direct HR operations preserve history, reject double booking and enforce r
   const end = await hr('state')
   assert.equal(end.stays.filter((r) => r.user_id === p.id && r.departure).length, 2)
   assert.equal(end.requests.filter((r) => r.user_id === p.id).length, 3)
-  await hr('placement', { ...add, kind: 'private', target: room('LH01'), people: [person('P3')] }, 409)
+  await hr(
+    'placement',
+    { ...add, kind: 'private', target: room('LH01'), people: [person('P3')] },
+    409,
+  )
   await hr('placement', {
     ...add,
     kind: 'private',
@@ -348,7 +450,11 @@ test('Direct HR operations preserve history, reject double booking and enforce r
   })
   assert.equal((await hr('state')).rooms.find((r) => r.number === 'LH01').free, 0)
   await hr('placement', { ...add, kind: 'shared', target: room('SS17'), people: [person('P4')] })
-  await hr('placement', { ...add, kind: 'shared', target: room('SS17'), people: [person('P5')] }, 409)
+  await hr(
+    'placement',
+    { ...add, kind: 'shared', target: room('SS17'), people: [person('P5')] },
+    409,
+  )
   assert.ok(!(await hr('state')).users.find((u) => u.emp === 'P5'))
   assert.ok(!(await staff('state')).users.find((u) => u.emp === 'P1'))
 })
@@ -401,7 +507,10 @@ test('Cleaning plans, actuals, private evidence, corrections and scoped Google e
     200,
     hdr,
   )
-  assert.match((await hr('state')).cleanPhotos.find((p) => p.id === pid).drive_url, /file-example-001/)
+  assert.match(
+    (await hr('state')).cleanPhotos.find((p) => p.id === pid).drive_url,
+    /file-example-001/,
+  )
   await manager('cleanDisconnect', {})
   await agent('cleanSync', null, 403, hdr)
 })
@@ -571,4 +680,24 @@ test('Approval lists current village vacancies for HR only. It rejects mismatche
     [['SS18', 1]],
   )
   assert.equal((await applicant.call('state')).stays[0].family, 1)
+})
+test('Return for correction preserves the original request and blocks duplicate moves until resolved', async () => {
+  const { manager, invite, env } = await fixture()
+  env.PREVIEW = '1'
+  const staff = await invite('staff', 'MOVE'),
+    officer = await invite('officer', 'CHECK')
+  const { id } = await staff.call('request', { type: 'checkin', detail: 'ស្នើសុំស្នាក់នៅ' })
+  await officer.call('decision', { id, version: 1, action: 'return' }, 400)
+  await officer.call('decision', { id, version: 1, action: 'return', notes: 'បញ្ជាក់មូលហេតុ' })
+  await staff.call('request', { type: 'checkin', detail: 'ស្នើសុំស្នាក់នៅ' }, 409)
+  await staff.call('decision', { id, version: 2, action: 'resubmit', detail: 'ជិតកន្លែងធ្វើការ' })
+  const state = await manager('state')
+  const entries = state.events.filter((e) => e.req === id)
+  assert.deepEqual(
+    entries.map((e) => e.action),
+    ['request', 'return', 'resubmit'],
+  )
+  assert.equal(entries[0].detail, 'ស្នើសុំស្នាក់នៅ')
+  assert.equal(entries[2].detail, 'ជិតកន្លែងធ្វើការ')
+  assert.equal(state.requests.find((r) => r.id === id).state, 'pending')
 })

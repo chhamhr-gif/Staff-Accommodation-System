@@ -1,3 +1,4 @@
+import { asset } from './request-art.js'
 import { useState, useEffect } from 'react'
 import {
   CalendarPlus,
@@ -24,7 +25,8 @@ function Status({ c, a }) {
   return (
     <span
       className={
-        'ph-tag ' + ({ overdue: 'full', today: 'some', late: 'some', planned: 'solo' }[status] || '')
+        'ph-tag ' +
+        ({ overdue: 'full', today: 'some', late: 'some', planned: 'solo' }[status] || '')
       }
     >
       {
@@ -47,10 +49,10 @@ function Photos({ pics, c }) {
       <div className="clean-photos">
         {pics.map((p, i) => (
           <div key={p.id}>
-            <a href={'/api/cleanPhoto/' + p.id} target="_blank" rel="noreferrer">
+            <a href={asset('/api/cleanPhoto/' + p.id)} target="_blank" rel="noreferrer">
               <img
                 loading="lazy"
-                src={'/api/cleanPhoto/' + p.id}
+                src={asset('/api/cleanPhoto/' + p.id)}
                 alt={c.t('រូបភាពភស្តុតាង ', 'Evidence ') + (i + 1)}
               />
             </a>
@@ -78,12 +80,15 @@ export function Cleaning({ c }) {
     [t('ហួសកាលកំណត់', 'Overdue'), all.filter((a) => cleanStatus(a, d.today) === 'overdue').length],
     [
       t('អ្នកចូលរួមជាក់ស្តែង / ផែនការ', 'Attendance / planned'),
-      actual.reduce((x, a) => x + a.participants, 0) + ' / ' + all.reduce((x, a) => x + a.expected, 0),
+      actual.reduce((x, a) => x + a.participants, 0) +
+        ' / ' +
+        all.reduce((x, a) => x + a.expected, 0),
     ],
   ]
   function download(xlsx) {
     const rows = cleanRows(all, d.cleanPhotos, registry, users, d.today, location.origin)
-    if (!xlsx) return c.exportCsv({ tabs: { [name]: rows }, headers: { [name]: cleanColumns } }, name)
+    if (!xlsx)
+      return c.exportCsv({ tabs: { [name]: rows }, headers: { [name]: cleanColumns } }, name)
     const a = document.createElement('a')
     a.href = URL.createObjectURL(
       new Blob([cleanWorkbook(rows)], {
@@ -252,7 +257,9 @@ export function CleanForm({ c }) {
               name="village"
               empty
               value={c.village}
-              opts={d.villages.filter((v) => v.active).map((v) => ({ id: v.id, label: c.vLabel(v) }))}
+              opts={d.villages
+                .filter((v) => v.active)
+                .map((v) => ({ id: v.id, label: c.vLabel(v) }))}
             />
             <Input
               name="planned"

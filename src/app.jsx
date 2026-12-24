@@ -56,6 +56,19 @@ import { Phum, Placement, RoomDetail, HistoryList, Pop } from './Phum.jsx'
 import { ProfileFields, ResidentEdit, readProfile, ProfileSync } from './Profiles.jsx'
 import { Cleaning, CleanForm, CleaningSync } from './Cleaning.jsx'
 import './operations.css'
+import {
+  Queue,
+  Alerts,
+  Shortcuts,
+  WorkflowModal,
+  RepairSync,
+  moreLabels,
+  newMenuIcons,
+  itemName,
+  todo,
+} from './Requests.jsx'
+import { asset } from './request-art.js'
+import { decode } from './Profiles.jsx'
 let km = localStorage.lang !== 'en'
 const t = (k, e) => (km ? k : e)
 const labels = {
@@ -126,7 +139,7 @@ const labels = {
   rejected: ['បានបដិសេធ', 'Rejected'],
   assigned: ['បានចាត់តាំង', 'Assigned'],
   working: ['កំពុងជួសជុល', 'In progress'],
-  done: ['រង់ចាំបញ្ជាក់', 'Awaiting confirmation'],
+  done: ['បានជួសជុលរួចរាល់', 'Repair complete'],
   closed: ['បានបិទ', 'Closed'],
   cancelled: ['បានលុបចោល', 'Cancelled'],
   review: ['ពិនិត្យ និងទទួល', 'Mark as reviewed'],
@@ -212,7 +225,10 @@ const labels = {
   DENIED: ['អ្នកគ្មានសិទ្ធិធ្វើប្រតិបត្តិការនេះទេ។', 'You do not have permission for this action.'],
   INVALID: ['សូមពិនិត្យព័ត៌មានដែលបានបញ្ចូល។', 'Check the fields and try again.'],
   STALE: ['ទិន្នន័យបានផ្លាស់ប្តូរ។ សូមផ្ទុកឡើងវិញ។', 'Record changed. Refresh and try again.'],
-  FULL: ['បន្ទប់នេះមិនមានកន្លែងគ្រប់គ្រាន់ទេ។ សូមជ្រើសរើសបន្ទប់ផ្សេង។', 'Insufficient space. Choose another room.'],
+  FULL: [
+    'បន្ទប់នេះមិនមានកន្លែងគ្រប់គ្រាន់ទេ។ សូមជ្រើសរើសបន្ទប់ផ្សេង។',
+    'Insufficient space. Choose another room.',
+  ],
   KEY_PENDING: ['សូមកត់ត្រាការសងសោ ឬបាត់សោជាមុន។', 'Record the key as returned or lost first.'],
   DUPLICATE: ['ទិន្នន័យស្ទួន ឬមានសំណើកំពុងរង់ចាំ។', 'Record already exists or a move is pending.'],
   SLOW: ['សូមព្យាយាមម្តងទៀតក្នុង ១០ នាទី។', 'Too many attempts. Try again in 10 minutes.'],
@@ -224,8 +240,10 @@ const labels = {
   SAVED: ['បានរក្សាទុក។', 'Saved.'],
   CHANGED: ['បានប្តូរពាក្យសម្ងាត់។ សូមចូលម្តងទៀត។', 'Password changed. Sign in again.'],
 }
+Object.assign(labels, moreLabels)
 const l = (k) => labels[k]?.[km ? 0 : 1] || k
 const ico = {
+  ...newMenuIcons,
   villages: MapPinned,
   home: LayoutDashboard,
   menu: LayoutGrid,
@@ -247,7 +265,7 @@ const ico = {
   repair: Wrench,
   replace: Package,
 }
-const open = (r) => !['closed', 'rejected', 'cancelled'].includes(r.state)
+const open = (r) => !['closed', 'rejected', 'cancelled', 'done'].includes(r.state)
 function date(v, short = false) {
   if (!v) return '—'
   const d = v instanceof Date ? v : new Date(typeof v === 'number' ? v : v.replace(' ', 'T') + 'Z')
@@ -260,7 +278,7 @@ function date(v, short = false) {
   })
 }
 async function api(op, data) {
-  const res = await fetch(
+  const res = await (__PREVIEW__ && globalThis.staffDemo ? globalThis.staffDemo.fetch : fetch)(
     '/api/' + op,
     data
       ? {
@@ -287,7 +305,7 @@ function Lang({ toggle }) {
   )
 }
 function Logo() {
-  return <img className="logo" src="/logo.png" alt="Kirirom Paradise" />
+  return <img className="logo" src={asset('/logo.png')} alt="Kirirom Paradise" />
 }
 function Title() {
   return (
@@ -358,7 +376,11 @@ function Input({
       ) : (
         <div className="control">
           {type === 'password' ? <LockKeyhole /> : name === 'username' ? <UserRound /> : null}
-          <input maxLength={type === 'password' ? 160 : 96} {...props} type={show ? 'text' : type} />
+          <input
+            maxLength={type === 'password' ? 160 : 96}
+            {...props}
+            type={show ? 'text' : type}
+          />
           {type === 'password' && (
             <button
               type="button"
@@ -430,6 +452,7 @@ function Notice({ msg }) {
 }
 function Login({ data, toggle, doIt, busy, msg, clear }) {
   const reset = data?.reset
+  const demo = __PREVIEW__ && globalThis.staffDemo
   const [help, setHelp] = useState(false)
   function sign(e) {
     e.preventDefault()
@@ -437,7 +460,10 @@ function Login({ data, toggle, doIt, busy, msg, clear }) {
     doIt(
       async () => {
         if (reset) return changePw(f, data.me.username)
-        return api('login', { username: f.username, proof: await credential(f.username, f.password) })
+        return api('login', {
+          username: f.username,
+          proof: await credential(f.username, f.password),
+        })
       },
       reset ? 'changed' : 'login',
     )
@@ -451,7 +477,7 @@ function Login({ data, toggle, doIt, busy, msg, clear }) {
       <h1>
         <Title />
       </h1>
-      <form className="login" onSubmit={sign}>
+      <form className={'login' + (demo ? ' wf-login' : '')} onSubmit={sign}>
         {__PREVIEW__ && (
           <div className="preview-note">
             {t('កំណែសាកល្បង · សូមប្រើតែទិន្នន័យសាកល្បង', 'Preview · Use test data only')}
@@ -478,8 +504,31 @@ function Login({ data, toggle, doIt, busy, msg, clear }) {
           <PasswordFields initial />
         ) : (
           <>
+            {demo && (
+              <div className="wf-demo-login">
+                <label>
+                  {t('ជ្រើសគណនីសាកល្បង', 'Choose a test account')}
+                  <select
+                    name="demoAccount"
+                    defaultValue="staff"
+                    onChange={(e) => {
+                      const f = e.currentTarget.form
+                      f.elements.username.value = e.target.value
+                      f.elements.password.value = demo.password
+                    }}
+                  >
+                    {demo.roles.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {l(u.role)} · {u.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
             <Input
               name="username"
+              value={demo ? 'staff' : ''}
               autoComplete="username"
               spellCheck="false"
               autoCapitalize="none"
@@ -487,6 +536,7 @@ function Login({ data, toggle, doIt, busy, msg, clear }) {
             />
             <Input
               name="password"
+              value={demo ? demo.password : ''}
               type="password"
               autoComplete="current-password"
               placeholder={t('បញ្ចូលពាក្យសម្ងាត់', 'Enter your password')}
@@ -691,6 +741,7 @@ function Dashboard({ ctx: c }) {
         </h2>
         <p>{hr ? t('ស្ថានភាពបន្ទប់ស្នាក់នៅថ្ងៃនេះ', "Today's accommodation overview") : l(me.role)}</p>
       </div>
+      <Shortcuts c={c} />
       {hr ? (
         <>
           <div className="metrics">
@@ -854,9 +905,14 @@ function RequestList({ list, ctx: c }) {
         <span>
           <b>
             {l(r.type)}
-            {r.item && ' · ' + r.item}
+            {r.item && ' · ' + itemName(r.item, c)}
           </b>
-          <small>{c.users[r.user_id]?.name || r.id.slice(0, 10)}</small>
+          <small>
+            {c.users[r.user_id]?.name ||
+              r[km ? 'requester_km' : 'requester_en'] ||
+              r.requester_name ||
+              r.id.slice(0, 10)}
+          </small>
         </span>
         <span className="location">
           {c.roomLabel(r.target || r.room_id, r.destination || r.location)}
@@ -905,6 +961,9 @@ function Lists({ ctx: c }) {
     run,
     busy,
   } = c
+  if (page === 'repairMenu' || (page === 'approver' && (hr || me.role === 'lead')))
+    return <Queue key={page} c={c} />
+  if (page === 'alerts' && hr) return <Alerts c={c} />
   if (hr && page === 'rooms') return <Phum c={c} />
   if (hr && page === 'trail')
     return (
@@ -958,18 +1017,38 @@ function Lists({ ctx: c }) {
     return (
       <Card title={t('ទាញយករបាយការណ៍', 'Download reports')}>
         <p>
-          {t('ឯកសារ CSV អាចបើកក្នុង Excel ឬ Google Sheets។', 'CSV files open in Excel or Google Sheets.')}
+          {t(
+            'ឯកសារ CSV អាចបើកក្នុង Excel ឬ Google Sheets។',
+            'CSV files open in Excel or Google Sheets.',
+          )}
         </p>
         <VillagePicker ctx={c} />
         <div className="reports">
-          {['Rooms', 'Residents', 'Stays', 'Requests', 'Keys', 'Inventory', 'Villages'].map((n, i) => (
+          {[
+            'Rooms',
+            'Residents',
+            'Stays',
+            'Requests',
+            'Keys',
+            'Inventory',
+            'Villages',
+            'Repair Requests',
+            'Repair History',
+            'Telegram Log',
+          ].map((n, i) => (
             <button
               className="record"
               key={n}
               onClick={() =>
                 run(
                   async () =>
-                    exportCsv(await api('report', { village, language: km ? 'km' : 'en' }), n),
+                    exportCsv(
+                      await api(i >= 7 ? 'repairReport' : 'report', {
+                        village,
+                        language: km ? 'km' : 'en',
+                      }),
+                      n,
+                    ),
                   'quiet',
                 )
               }
@@ -984,6 +1063,9 @@ function Lists({ ctx: c }) {
                   l('keys'),
                   l('inventory'),
                   l('villages'),
+                  l('Repair Requests'),
+                  l('Repair History'),
+                  l('Telegram Log'),
                 ][i]
               }
               <ArrowDownToLine />
@@ -996,8 +1078,9 @@ function Lists({ ctx: c }) {
   if (page === 'sync' && admin)
     return (
       <>
-        <ProfileSync c={c} />
-        <CleaningSync c={c} />
+        <RepairSync c={c} />
+        {!__PREVIEW__ && <ProfileSync c={c} />}
+        {!__PREVIEW__ && <CleaningSync c={c} />}
         {!__PREVIEW__ && <Sync ctx={c} />}
       </>
     )
@@ -1215,7 +1298,9 @@ function Lists({ ctx: c }) {
                 </Go>
               )}
               {hr && !x.departure && (
-                <Go onClick={() => openModal('newRequest', { user_id: x.user_id, type: 'transfer' })}>
+                <Go
+                  onClick={() => openModal('newRequest', { user_id: x.user_id, type: 'transfer' })}
+                >
                   {l('newRequest')}
                 </Go>
               )}
@@ -1284,7 +1369,11 @@ function Lists({ ctx: c }) {
               </span>
               <Badge v={x.cond} />
               {hr && (
-                <button className="icon" onClick={() => openModal('addItem', x)} aria-label={l('save')}>
+                <button
+                  className="icon"
+                  onClick={() => openModal('addItem', x)}
+                  aria-label={l('save')}
+                >
                   <PenLine />
                 </button>
               )}
@@ -1397,10 +1486,9 @@ function Sync({ ctx: c }) {
   )
 }
 async function compress(file) {
-  if (!file?.size || file.size > 18000000 || !file.type.startsWith('image/')) throw Error('PHOTO')
-  const bitmap = await createImageBitmap(file).catch(() => {
+  const bitmap = await decode(file)
+  if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 65000000)
     throw Error('PHOTO')
-  })
   let scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
   for (let i = 0; i < 5; i++) {
@@ -1409,39 +1497,23 @@ async function compress(file) {
     canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
     const r = canvas.toDataURL('image/jpeg', 0.82)
     if (r.length < 710000) {
-      bitmap.close()
+      bitmap.close?.()
       return r
     }
     scale *= 0.77
   }
-  bitmap.close()
+  bitmap.close?.()
   throw Error('PHOTO')
-}
-function Photos({ list }) {
-  return (
-    <div className="photos">
-      {list.map((p) => (
-        <a key={p.id} href={'/api/photo/' + p.id} target="_blank" rel="noreferrer">
-          <img loading="lazy" src={'/api/photo/' + p.id} alt={l(p.stage)} />
-          {l(p.stage)}
-        </a>
-      ))}
-    </div>
-  )
-}
-function PhotoInput() {
-  return (
-    <label className="upload">
-      <Camera />
-      {t('ថត ឬបន្ថែមរូបភាព', 'Take or add a photo')}
-      <input required name="file" type="file" accept="image/*" />
-    </label>
-  )
 }
 function ResidentFields({ person }) {
   return (
     <>
-      <Input name="resident_type" opts={choices(residentTypes)} empty value={person?.resident_type} />
+      <Input
+        name="resident_type"
+        opts={choices(residentTypes)}
+        empty
+        value={person?.resident_type}
+      />
       <Input name="position" opts={choices(positions)} empty value={person?.position} />
       <small>
         {t(
@@ -1538,13 +1610,9 @@ function AllocationFields({ ctx: c, user, current, record, approve = false }) {
 function Modal({ ctx: c }) {
   const { mode, x } = c.modal,
     { d, me, hr, admin, users, roomLabel, run, busy, msg, openModal, close } = c
-  const [uid, setUid] = useState(x.user_id || (!hr ? me.id : '')),
-    [kind, setKind] = useState(x.type || 'checkin'),
-    [action, setAction] = useState(''),
-    [script, setScript] = useState(''),
+  const [script, setScript] = useState(''),
     [copied, setCopied] = useState(false)
   const active = d.stays.filter((s) => !s.departure)
-  const current = active.find((s) => s.user_id === uid)
   const roomOpts = d.rooms
     .filter((r) => r.available)
     .map((r) => ({
@@ -1552,26 +1620,9 @@ function Modal({ ctx: c }) {
       label: roomLabel(r.id) + ' · ' + r.free + ' ' + t('ទំនេរ', 'free'),
     }))
   const options = (arr) => arr.map((u) => ({ id: u.id, label: u.name + ' · ' + u.emp }))
-  const userOpts = options(d.users.filter((u) => u.active))
-  const techOpts = options(d.users.filter((u) => u.active && u.role === 'tech'))
-  const changeUser = (e) => {
-    const v = e.target.value
-    setUid(v)
-    setKind(active.some((s) => s.user_id === v) ? 'transfer' : 'checkin')
-  }
-  const move = ['checkin', 'transfer'].includes(kind)
-  const fix = ['repair', 'replace'].includes(kind)
-  const decisions = []
-  if (x.state === 'pending' && hr) decisions.push('review')
-  if (x.state === 'reviewed' && admin) decisions.push('approve')
-  if (['pending', 'reviewed'].includes(x.state) && hr) decisions.push('reject')
-  if (x.state === 'pending' && x.user_id === me.id) decisions.push('cancel')
-  if (x.tech === me.id && x.state === 'assigned') decisions.push('accept')
-  if (x.tech === me.id && x.state === 'working') decisions.push('complete')
-  if (x.state === 'done' && (x.user_id === me.id || admin)) decisions.push('close', 'reopen')
   const titles = {
     manage: x.name,
-    decision: l(x.type),
+    repairAddon: 'Google Sheets · ' + l('Repair History'),
     room: x.number,
     addRoom: x.id ? t('កែព័ត៌មានបន្ទប់', 'Edit room') : l('addRoom'),
     returnKey: l('keys'),
@@ -1582,6 +1633,10 @@ function Modal({ ctx: c }) {
   const dialog = useRef()
   useEffect(() => {
     dialog.current?.showModal()
+    if (mode === 'repairAddon')
+      api('repairAddon', {})
+        .then((v) => setScript(v.script))
+        .catch(() => setScript(l('ERROR')))
   }, [])
   const submit = (e) => {
     e.preventDefault()
@@ -1597,7 +1652,10 @@ function Modal({ ctx: c }) {
           return
         }
         if (mode === 'disconnect')
-          return api(x.profiles ? 'profileDisconnect' : x.clean ? 'cleanDisconnect' : 'disconnect', {})
+          return api(
+            x.profiles ? 'profileDisconnect' : x.clean ? 'cleanDisconnect' : 'disconnect',
+            {},
+          )
         if (mode === 'passwordChange') return changePw(b, me.username)
         if (mode === 'residentProfile' || mode === 'addUser') {
           const contact = readProfile(b)
@@ -1609,27 +1667,18 @@ function Modal({ ctx: c }) {
           delete b.password
           return api(mode === 'addUser' ? 'user' : 'reset', { ...b, id: x.id, proof: v })
         }
-        if (mode === 'villageAdd' || mode === 'villageEdit') return api('village', { ...b, id: x.id })
+        if (mode === 'villageAdd' || mode === 'villageEdit')
+          return api('village', { ...b, id: x.id })
         if (mode === 'residentProfile') return api('residentProfile', { ...b, id: x.id })
         if (mode === 'addRoom') return api('room', { ...b, id: x.id })
         if (mode === 'addKey' || mode === 'returnKey') return api('key', { ...b, id: x.id })
         if (mode === 'addItem')
           return api('inventory', x.id ? { ...b, room_id: x.room_id, item: x.item } : b)
-        if (mode === 'newRequest' || mode === 'decision') {
-          if (mode === 'decision' && move && action === 'approve' && (!b.target || !b.villageFilter))
-            throw Error('FULL')
-          if (b.file) {
-            b.photo = await compress(b.file)
-            delete b.file
-          }
-          if (mode === 'newRequest') return api('request', { ...b, user_id: uid, type: kind })
-          return api('decision', { ...b, action, id: x.id, version: x.version })
-        }
       },
       mode === 'passwordChange' ? 'changed' : mode === 'connect' ? 'stay' : 'save',
     )
   }
-  const showSubmit = !['manage', 'room', 'decision'].includes(mode) && !script
+  const showSubmit = !['manage', 'room', 'repairAddon'].includes(mode) && !script
   return (
     <dialog
       ref={dialog}
@@ -1738,7 +1787,9 @@ function Modal({ ctx: c }) {
                   name="village"
                   empty
                   value={c.village}
-                  opts={d.villages.filter((v) => v.active).map((v) => ({ id: v.id, label: vLabel(v) }))}
+                  opts={d.villages
+                    .filter((v) => v.active)
+                    .map((v) => ({ id: v.id, label: vLabel(v) }))}
                 />
                 <Input name="number" maxLength={40} />
                 <small>
@@ -1772,6 +1823,28 @@ function Modal({ ctx: c }) {
             <Button type="button" icon={PenLine} onClick={() => openModal('residentProfile', x)}>
               {l('residentProfile')}
             </Button>
+            {admin && ['tech', 'lead'].includes(x.role) && (
+              <Button
+                type="button"
+                disabled={busy}
+                icon={ShieldCheck}
+                onClick={() => {
+                  const role = x.role === 'tech' ? 'lead' : 'tech'
+                  if (
+                    confirm(
+                      t('ប្ដូរសិទ្ធិ និងបិទវគ្គចូលគណនីរបស់ ', 'Change access and end sessions for ') +
+                        x.name +
+                        ' → ' +
+                        l(role) +
+                        '?',
+                    )
+                  )
+                    run(() => api('leadAccess', { id: x.id, enabled: role === 'lead' ? 1 : 0 }))
+                }}
+              >
+                {t('ប្ដូរសិទ្ធិទៅជា ', 'Change access to ') + l(x.role === 'tech' ? 'lead' : 'tech')}
+              </Button>
+            )}
             {me.id !== x.id ? (
               <div className="actions">
                 <Button type="button" icon={KeyRound} onClick={() => openModal('reset', x)}>
@@ -1801,7 +1874,7 @@ function Modal({ ctx: c }) {
             </div>
             <div className="pair">
               <Input name="emp" maxLength={40} />
-              <Input name="role" opts={['staff', 'tech', 'officer', 'admin']} />
+              <Input name="role" opts={['staff', 'tech', 'lead', 'officer', 'admin']} />
             </div>
             <div className="pair">
               <Input name="unit" optional />
@@ -1836,100 +1909,6 @@ function Modal({ ctx: c }) {
           </>
         )}
         {mode === 'passwordChange' && <PasswordFields />}
-        {mode === 'newRequest' && (
-          <>
-            {hr && (
-              <Input
-                name="user_id"
-                label={l('staff')}
-                opts={userOpts}
-                empty
-                value={uid}
-                onChange={changeUser}
-              />
-            )}
-            {uid && (
-              <>
-                {current && <p className="hint">{roomLabel(current.room_id)}</p>}
-                <Input
-                  key={uid}
-                  name="type"
-                  label={t('ប្រភេទសំណើ', 'Request type')}
-                  value={kind}
-                  opts={current ? ['transfer', 'checkout', 'repair', 'replace'] : ['checkin']}
-                  onChange={(e) => setKind(e.target.value)}
-                />
-                {move && (
-                  <AllocationFields key={uid + kind} ctx={c} user={uid} current={current} record={x} />
-                )}
-                {fix && <Input name="item" maxLength={90} />}
-                <Input name="detail" optional={!fix} area />
-                {fix && <PhotoInput />}
-              </>
-            )}
-          </>
-        )}
-        {mode === 'decision' && (
-          <>
-            <div className="row">
-              <small>{x.id}</small>
-              <Badge v={x.state} />
-            </div>
-            <h3>{users[x.user_id]?.name || x.item}</h3>
-            <p>
-              {[
-                x.room_id && roomLabel(x.room_id, x.location),
-                x.target && roomLabel(x.target, x.destination),
-              ]
-                .filter(Boolean)
-                .join(' → ')}
-            </p>
-            <p>{x.item || l('familyCount') + ' · ' + x.family}</p>
-            {x.private_use === 1 && <Badge v="private" />}
-            <p>{x.detail}</p>
-            {x.notes && (
-              <div className="hint">
-                {l('notes')} · {x.notes}
-              </div>
-            )}
-            <small>{date(x.updated)}</small>
-            <Photos list={d.photos.filter((p) => p.req === x.id)} />
-            <div className="actions">
-              {decisions.map((a) => (
-                <button
-                  type="button"
-                  className={a === action ? 'primary' : 'secondary'}
-                  key={a}
-                  onClick={() => setAction(a)}
-                >
-                  {l(a)}
-                </button>
-              ))}
-            </div>
-            {action && (
-              <div key={action}>
-                {action === 'approve' &&
-                  (fix ? (
-                    <Input name="tech" label={l('tech')} opts={techOpts} empty />
-                  ) : (
-                    move && (
-                      <AllocationFields ctx={c} user={x.user_id} current={current} record={x} approve />
-                    )
-                  ))}
-                {action === 'approve' && fix && !techOpts.length && (
-                  <p>{t('សូមបង្កើតគណនីជាងជាមុន។', 'Create a technician account first.')}</p>
-                )}
-                {['reject', 'reopen', 'complete'].includes(action) && <Input name="notes" area />}
-                {action === 'complete' && <PhotoInput />}
-                {!(action === 'approve' && move) && (
-                  <Submit busy={busy}>
-                    {t('បញ្ជាក់', 'Confirm')} · {l(action)}
-                  </Submit>
-                )}
-              </div>
-            )}
-          </>
-        )}
         {mode === 'addKey' && (
           <>
             <Input
@@ -1967,7 +1946,7 @@ function Modal({ ctx: c }) {
             </div>
           </>
         )}
-        {mode === 'connect' &&
+        {(mode === 'connect' || (mode === 'repairAddon' && script)) &&
           (!script ? (
             <p>
               {x.profiles
@@ -2141,6 +2120,20 @@ function App() {
       setBusy(false)
     }
   }
+  useEffect(() => {
+    if (!d?.requests) return
+    const openLink = () => {
+      const id = location.hash.match(/^#request=([a-zA-Z0-9-]+)$/)?.[1]
+      if (!id) return
+      const r = d.requests.find((v) => v.id === id)
+      if (r) openModal('decision', r)
+      else setMsg('DENIED')
+      history.replaceState(null, '', location.pathname + location.search)
+    }
+    openLink()
+    window.addEventListener('hashchange', openLink)
+    return () => window.removeEventListener('hashchange', openLink)
+  }, [d])
   if (d === undefined)
     return (
       <div className="splash">
@@ -2172,6 +2165,9 @@ function App() {
     'menu',
     'rooms',
     ...(hr ? ['residents', 'trail', 'cleaning'] : []),
+    ...(hr || me.role === 'lead' ? ['approver'] : []),
+    'repairMenu',
+    ...(hr ? ['alerts'] : []),
     'requests',
     'keys',
     'inventory',
@@ -2241,6 +2237,9 @@ function App() {
       >
         <I />
         {k === 'rooms' && hr ? 'PHUM Dashboard' : l(k)}
+        {k === 'approver' && todo(ctx).length > 0 && (
+          <span className="count">{todo(ctx).length}</span>
+        )}
         {k === 'requests' && pending.length > 0 && <span className="count">{pending.length}</span>}
       </button>
     )
@@ -2255,7 +2254,9 @@ function App() {
         <nav>
           {nav.map((k) => (
             <div key={k}>
-              {k === 'requests' && <small>{t('ការងារប្រចាំថ្ងៃ', 'Daily tasks')}</small>}
+              {k === (hr || me.role === 'lead' ? 'approver' : 'repairMenu') && (
+                <small>{t('ការងារប្រចាំថ្ងៃ', 'Daily tasks')}</small>
+              )}
               {k === 'importData' && <small>{t('គ្រប់គ្រងទិន្នន័យ', 'Data')}</small>}
               {link(k)}
             </div>
@@ -2308,14 +2309,62 @@ function App() {
             <span>{l('signout')}</span>
           </button>
         </header>
+        {__PREVIEW__ && globalThis.staffDemo && (
+          <div className="wf-role">
+            <b>{t('សាកល្បង', 'Preview')}</b>
+            <span>{t('ប្ដូរតួនាទី', 'Switch role')}</span>
+            <select
+              aria-label="Demo account"
+              value={me.username}
+              disabled={busy}
+              onChange={(e) => {
+                const username = e.target.value
+                run(async () => {
+                  await api('login', {
+                    username,
+                    proof: await credential(username, globalThis.staffDemo.password),
+                  })
+                  go(
+                    ['staff', 'tech'].includes(username)
+                      ? 'repairMenu'
+                      : username === 'newstaff'
+                        ? 'home'
+                        : 'approver',
+                  )
+                }, 'refresh')
+              }}
+            >
+              {globalThis.staffDemo.roles.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {l(u.role)} · {u.name}
+                </option>
+              ))}
+            </select>
+            <small>{t('រក្សាទុកតែលើឧបករណ៍នេះ', 'On this device only')}</small>
+          </div>
+        )}
         <div className={'content ' + (page === 'home' ? 'overview' : '')}>
           {!modal && <Notice msg={msg} />}
           {page === 'home' ? <Dashboard ctx={ctx} /> : <Lists ctx={ctx} />}
         </div>
       </main>
-      <nav className="bottom">{['home', 'menu', 'rooms', 'requests', 'account'].map(link)}</nav>
+      <nav className="bottom">
+        {[
+          'home',
+          'menu',
+          hr || me.role === 'lead' ? 'approver' : 'repairMenu',
+          'requests',
+          'account',
+        ].map(link)}
+      </nav>
       {modal &&
-        (hr && modal.mode === 'residentEdit' ? (
+        (['newRequest', 'decision', 'message'].includes(modal.mode) ? (
+          <WorkflowModal
+            key={modal.mode + '-' + (modal.x.id || '')}
+            c={ctx}
+            AllocationFields={AllocationFields}
+          />
+        ) : hr && modal.mode === 'residentEdit' ? (
           <ResidentEdit c={ctx} Pop={Pop} />
         ) : hr && modal.mode === 'room' ? (
           <RoomDetail c={ctx} />

@@ -217,9 +217,9 @@ export function createWorkbook(bytes, registry, km, sample) {
   })
   return zipSync(parts, { level: 3 })
 }
-export async function importFile(registry, km, sample) {
+export async function importFile(registry, km, sample, resolve = (path) => path) {
   const filename = sample ? sampleFile : blankFile
-  const res = await fetch('/api/workbook/' + filename, { cache: 'no-store' })
+  const res = await fetch(resolve('/api/workbook/' + filename), { cache: 'no-store' })
   if (!res.ok) throw Error(res.status === 401 ? 'AUTH' : 'FILE')
   const file = createWorkbook(new Uint8Array(await res.arrayBuffer()), registry, km, sample)
   return new File([file], filename, {

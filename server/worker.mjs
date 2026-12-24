@@ -1,4 +1,6 @@
-import { roomChoice } from './allocation.mjs'
+import { requests as processRequest } from './requests.mjs'
+import { channel, drain } from './alerts.mjs'
+import { repairSheets, repairAddon } from './repair-sync.mjs'
 import { profileFeed, profileScript, profileConfig } from './profile-sync.mjs'
 import { directory, residentService } from './residents.mjs'
 import { cleaningExport, cleaningScript } from './clean-sync.mjs'
@@ -59,14 +61,21 @@ const proof = (v) => {
 }
 const json = (v, headers = {}) =>
   Response.json(v, {
-    headers: { 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff', ...headers },
+    headers: {
+      'Cache-Control': 'no-store, private',
+      'X-Content-Type-Options': 'nosniff',
+      ...headers,
+    },
   })
-const publicUser = 'id,username,name,name_km,name_en,emp,unit,dept,role,active,resident_type,position'
+const publicUser =
+  'id,username,name,name_km,name_en,emp,unit,dept,role,active,resident_type,position'
 const photoSql = `SELECT id,req,stage,created FROM photos`
-const pending = ['pending', 'reviewed', 'assigned', 'working', 'done']
+
 const photoData = (s) => {
   must(
-    typeof s === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(s) && s.length < 720000,
+    typeof s === 'string' &&
+      /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(s) &&
+      s.length < 720000,
     'PHOTO',
   )
   const b = Uint8Array.from(atob(s.slice(23)), (c) => c.charCodeAt(0))
@@ -88,7 +97,7 @@ const defHeaders = {
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; connect-src 'self'",
 }
-async function route(req, env) {
+async function route(req, env, context) {
   const { pathname } = new URL(req.url)
   if (!pathname.startsWith('/api/')) {
     if (!env.ASSETS) return new Response('Missing static files', { status: 503 })
@@ -148,7 +157,8 @@ async function route(req, env) {
   if (op === 'profileSync' || op.startsWith('profileSync/')) {
     const auth = req.headers.get('Authorization') || ''
     guard(
-      /^Bearer [a-f0-9]{80}$/.test(auth) && equal(await sha(auth.slice(7)), await cfg('profileHash')),
+      /^Bearer [a-f0-9]{80}$/.test(auth) &&
+        equal(await sha(auth.slice(7)), await cfg('profileHash')),
     )
     if (op === 'profileSync' && req.method === 'GET') return json(await profileFeed(db))
     if (op.startsWith('profileSync/photo/') && req.method === 'GET')
@@ -214,6 +224,11 @@ async function route(req, env) {
         auth.length > 65 &&
         equal(await sha(auth.slice(7)), await cfg('syncHash')),
     )
+    if (op === 'sync/repairs' && req.method === 'GET') return json(await repairSheets(db))
+    if (op === 'sync/repairs/ok' && req.method === 'POST') {
+      await set('repairsTime', String(now)).run()
+      return json({ ok: true })
+    }
     if (op === 'sync' && req.method === 'GET') return json(await googleSnapshot(db))
     if (op === 'sync/ok' && req.method === 'POST') {
       await set('syncTime', String(now)).run()
@@ -229,7 +244,9 @@ async function route(req, env) {
         req.headers.get('content-type')?.startsWith('application/json'),
     )
     const origin = req.headers.get('origin')
-    guard(!origin || origin === new URL(req.url).origin || (env.UI_ORIGIN && origin === env.UI_ORIGIN))
+    guard(
+      !origin || origin === new URL(req.url).origin || (env.UI_ORIGIN && origin === env.UI_ORIGIN),
+    )
     const importing = op === 'importCheck' || op === 'importData'
     const maxBytes =
       op === 'placement'
@@ -323,6 +340,11 @@ async function route(req, env) {
       now,
     ))
   must(me, 'AUTH', 401)
+  if (
+    me.role === 'tech' &&
+    (await one('SELECT user_id FROM maintenance_heads WHERE user_id=?', me.id))
+  )
+    me.role = 'lead'
   const { pass, salt, reset_by, previous_position, ...profile } = me
   const admin = me.role === 'admin',
     hr = admin || me.role === 'officer'
@@ -361,7 +383,18 @@ async function route(req, env) {
   }
   if (reset_by && op === 'state') return json({ me: profile, reset: true })
   guard(!reset_by)
-  const resident = residentService({ st, one, id, me, must, number, str, choice, photoData, change })
+  const resident = residentService({
+    st,
+    one,
+    id,
+    me,
+    must,
+    number,
+    str,
+    choice,
+    photoData,
+    change,
+  })
   if (op.startsWith('portrait/')) {
     guard(hr && req.method === 'GET')
     return photo(op.slice('portrait/'.length), 'resident')
@@ -411,7 +444,38 @@ async function route(req, env) {
     guard(hr && req.method === 'GET')
     return photo(op.slice(11), true)
   }
-  const scope = hr ? '1' : me.role === 'tech' ? '(r.user_id=?1 OR r.tech=?1)' : 'r.user_id=?1'
+  const lead = me.role === 'lead'
+  const scope = hr
+    ? '1'
+    : lead
+      ? "(r.user_id=?1 OR (r.type='repair' AND r.state IN ('approved','assigned','working','done','closed')))"
+      : me.role === 'tech'
+        ? '(r.user_id=?1 OR r.tech=?1)'
+        : 'r.user_id=?1'
+  if (op === 'leadAccess') {
+    guard(admin)
+    const uid = str(b.id)
+    const target = await one("SELECT id FROM users WHERE id=? AND role='tech'", uid)
+    must(target)
+    must(
+      !(await one("SELECT id FROM requests WHERE tech=? AND state IN ('assigned','working')", uid)),
+      'TECH_BUSY',
+      409,
+    )
+    return change(
+      [
+        number(b.enabled, 0, 1)
+          ? st('INSERT OR IGNORE INTO maintenance_heads(user_id) VALUES(?)', uid)
+          : st('DELETE FROM maintenance_heads WHERE user_id=?', uid),
+        st('DELETE FROM sessions WHERE user_id=?', uid),
+      ],
+      uid,
+    )
+  }
+  if (op === 'repairAddon') {
+    guard(admin)
+    return json({ script: repairAddon })
+  }
   const args = hr ? [] : [me.id]
   if (op.startsWith('photo/')) {
     const pid = op.slice(6)
@@ -448,15 +512,18 @@ async function route(req, env) {
           ...args,
         ),
         hr ? all('SELECT ' + publicUser + ' FROM users ORDER BY name') : [profile],
-        all('SELECT * FROM stays ' + (hr ? '' : 'WHERE user_id=?') + ' ORDER BY arrival DESC', ...args),
         all(
-          'SELECT r.*,x.number AS location,y.number AS destination ' +
+          'SELECT * FROM stays ' + (hr ? '' : 'WHERE user_id=?') + ' ORDER BY arrival DESC',
+          ...args,
+        ),
+        all(
+          'SELECT r.*,x.number AS location,y.number AS destination, x.village AS origin_id,y.village AS dest_id, vx.km AS origin_km,vx.en AS origin_en,vy.km AS dest_km,vy.en AS dest_en, u.name_km AS requester_km,u.name_en AS requester_en,u.name AS requester_name,u.position AS requester_position ' +
             (hr
               ? ",(SELECT actor FROM audit a WHERE a.ref=r.id AND a.action IN ('placement','approve') ORDER BY a.id DESC LIMIT 1) AS actor "
               : '') +
-            ' FROM requests r LEFT JOIN rooms x ON x.id=r.room_id LEFT JOIN rooms y ON y.id=r.target WHERE ' +
+            ' FROM requests r LEFT JOIN rooms x ON x.id=r.room_id LEFT JOIN rooms y ON y.id=r.target LEFT JOIN villages vx ON vx.id=x.village LEFT JOIN villages vy ON vy.id=y.village JOIN users u ON u.id=r.user_id WHERE ' +
             scope +
-            ' ORDER BY r.created DESC',
+            ' ORDER BY r.created DESC,r.rowid DESC',
           ...args,
         ),
         all(
@@ -485,6 +552,48 @@ async function route(req, env) {
           : [],
         all('SELECT * FROM villages ORDER BY id'),
       ])
+    const [events, heads, technicians, jobs, legacy] = await Promise.all([
+      all(
+        'SELECT e.* FROM request_events e JOIN requests r ON r.id=e.req WHERE ' +
+          scope +
+          ' ORDER BY e.req,e.version',
+        ...args,
+      ),
+      hr ? all('SELECT user_id FROM maintenance_heads') : [],
+      lead
+        ? all(
+            "SELECT id,name,name_km,name_en,emp FROM users WHERE active=1 AND role='tech' AND id NOT IN (SELECT user_id FROM maintenance_heads) ORDER BY name",
+          )
+        : [],
+      hr
+        ? all(
+            'SELECT id,req,version,kind,actor,reason,status,created,updated,attempts,message,failure,retry_at FROM alert_jobs ORDER BY rowid DESC',
+          )
+        : [],
+      all(
+        "SELECT 'legacy-'||a.id AS id,a.ref AS req,a.actor,a.action,a.note,a.created,u.name AS actor_name FROM audit a JOIN requests r ON r.id=a.ref LEFT JOIN users u ON u.id=a.actor WHERE " +
+          scope +
+          " AND a.action IN ('request','placement','review','approve','accept','reopen','complete','close','reject','cancel') AND NOT EXISTS(SELECT 1 FROM request_events e WHERE e.req=r.id AND e.version=1) AND NOT EXISTS(SELECT 1 FROM request_events e WHERE e.req=r.id AND e.action=a.action AND e.actor=a.actor AND e.created=a.created) ORDER BY a.id",
+        ...args,
+      ),
+    ])
+    const leaders = new Set(heads.map((x) => x.user_id))
+    for (const u of users) if (leaders.has(u.id)) u.role = 'lead'
+    const { mode, label } = channel(env)
+    if (!hr) {
+      for (const e of [...events, ...legacy]) {
+        if (!['complete', 'return', 'reject', 'reopen', 'assign', 'reassign'].includes(e.action))
+          e.note = ''
+      }
+      for (const r of requests) {
+        r.notes = ''
+        if (r.user_id !== me.id) {
+          delete r.private_use
+          delete r.family
+          delete r.stay_id
+        }
+      }
+    }
     const [cleaning, cleanPhotos, revisions] = hr
       ? await Promise.all([
           all('SELECT * FROM cleaning ORDER BY planned DESC,created DESC'),
@@ -509,6 +618,7 @@ async function route(req, env) {
           sheet: env.SHEET_ID || '',
           folder: env.FOLDER_ID || '',
           time: await cfg('syncTime'),
+          repairsTime: await cfg('repairsTime'),
           enabled: Boolean(await cfg('syncHash')),
         }
       : null
@@ -520,6 +630,10 @@ async function route(req, env) {
       users,
       stays,
       requests,
+      events: [...legacy, ...events],
+      technicians,
+      jobs,
+      telegram: { mode, label },
       keys,
       inventory,
       photos,
@@ -539,9 +653,12 @@ async function route(req, env) {
     const existing = await all('SELECT * FROM villages ORDER BY id')
     const vid = b.id
       ? str(b.id, 12)
-      : 'V' + String(1 + Math.max(0, ...existing.map((v) => Number(v.id.slice(1))))).padStart(2, '0')
+      : 'V' +
+        String(1 + Math.max(0, ...existing.map((v) => Number(v.id.slice(1))))).padStart(2, '0')
     must(!b.id || existing.some((v) => v.id === vid))
-    must(![km, en].some((s) => /^[=+@-]|[\r\n\t]|^V\d+$/i.test(s)) && normalize(km) !== normalize(en))
+    must(
+      ![km, en].some((s) => /^[=+@-]|[\r\n\t]|^V\d+$/i.test(s)) && normalize(km) !== normalize(en),
+    )
     const names = villageIndex(existing.filter((v) => v.id !== vid))
     must(!names.has(normalize(km)) && !names.has(normalize(en)), 'DUPLICATE', 409)
     return change(
@@ -575,7 +692,7 @@ async function route(req, env) {
   if (op === 'user') {
     guard(admin)
     let uid = id('U-'),
-      role = choice(b.role, ['staff', 'tech', 'officer', 'admin'])
+      role = choice(b.role, ['staff', 'tech', 'lead', 'officer', 'admin'])
     const km = str(b.name_km || '', 96, true),
       en = str(b.name_en || '', 96, true)
     const name = str(b.name || km || en),
@@ -592,7 +709,7 @@ async function route(req, env) {
           handle,
           str(b.unit || '', 90, true),
           str(b.dept || '', 90, true),
-          role,
+          role === 'lead' ? 'tech' : role,
           s,
           p,
           now + 7 * day,
@@ -601,6 +718,7 @@ async function route(req, env) {
           km,
           en,
         ),
+        ...(role === 'lead' ? [st('INSERT INTO maintenance_heads(user_id) VALUES(?)', uid)] : []),
         ...(b.contact ? resident.details(uid, null, 0, b.contact, { account: true }) : []),
       ],
       uid,
@@ -635,7 +753,9 @@ async function route(req, env) {
       )
     }
     const village = str(b.village, 90)
-    const v = villageIndex(await all('SELECT * FROM villages WHERE active=1')).get(normalize(village))
+    const v = villageIndex(await all('SELECT * FROM villages WHERE active=1')).get(
+      normalize(village),
+    )
     must(v, 'VILLAGE')
     const num = str(roomNumber(str(b.number, 40)), 40)
     must(!/^[=+@-]|[\r\n\t]/.test(num))
@@ -669,156 +789,29 @@ async function route(req, env) {
       must(!room.private_use && (!privateUse || room.used === 0), 'PRIVATE_BUSY', 409)
     }
   }
-  if (op === 'request') {
-    const type = choice(b.type, ['checkin', 'transfer', 'checkout', 'repair', 'replace'])
-    const uid = hr && b.user_id ? str(b.user_id) : me.id
-    const current = await one('SELECT * FROM stays WHERE user_id=? AND departure IS NULL', uid)
-    must(type === 'checkin' ? !current : !!current, 'STAY')
-    const repair = ['repair', 'replace'].includes(type),
-      allocation = ['checkin', 'transfer'].includes(type)
-    const target = allocation && b.target ? str(b.target) : null
-    if (target) {
-      const r = await one('SELECT * FROM occupancy WHERE id=?', target)
-      guard(
-        r &&
-          r.available &&
-          (hr ||
-            (current &&
-              (await one(
-                'SELECT id FROM rooms WHERE id=? AND village=?',
-                current.room_id,
-                r.village,
-              )))),
-      )
-      must(target !== current?.room_id, 'STAY')
-    }
-    const family = allocation ? number(b.family ?? 0, 0, 30) : current.family
-    const privateUse = allocation ? number(b.private_use ?? 0, 0, 1) : 0
-    if (privateUse) guard(hr)
-    if (allocation) await validatePrivate(uid, privateUse, family, target)
-    const rid = id(repair ? 'MR-' : 'AC-')
-    const list = [
-      st(
-        'INSERT INTO requests(id,type,user_id,stay_id,room_id,target,family,item,detail,private_use) VALUES(?,?,?,?,?,?,?,?,?,?)',
-        rid,
-        type,
-        uid,
-        current?.id || null,
-        current?.room_id || null,
-        target,
-        family,
-        repair ? str(b.item, 90) : '',
-        str(b.detail || '', 500, !repair),
-        privateUse,
-      ),
-    ]
-    if (repair)
-      list.push(
-        st(
-          'INSERT INTO photos(id,req,stage,content) VALUES(?,?,?,?)',
-          id('P-'),
-          rid,
-          'before',
-          photoData(b.photo),
-        ),
-      )
-    return change(list, rid, type)
-  }
-  if (op === 'decision') {
-    const rid = str(b.id),
-      a = str(b.action),
-      r = await one('SELECT * FROM requests WHERE id=?', rid)
-    must(r && r.version === b.version && pending.includes(r.state), 'STALE', 409)
-    const repair = ['repair', 'replace'].includes(r.type)
-    let state,
-      privateUse = r.private_use,
-      tech = r.tech,
-      target = r.target,
-      note = str(b.notes || '', 500, true),
-      addPhoto = false
-    if (a === 'cancel') {
-      guard(r.user_id === me.id && r.state === 'pending')
-      state = 'cancelled'
-    } else if (a === 'reject') {
-      guard(hr && ['pending', 'reviewed'].includes(r.state))
-      must(note)
-      state = 'rejected'
-    } else if (a === 'review') {
-      guard(hr && r.state === 'pending')
-      state = 'reviewed'
-    } else if (a === 'approve') {
-      guard(admin && r.state === 'reviewed')
-      if (repair) {
-        tech = str(b.tech)
-        must(await one("SELECT id FROM users WHERE id=? AND role='tech' AND active=1", tech))
-        state = 'assigned'
-      } else {
-        if (r.type !== 'checkout') {
-          target = str(b.target || target)
-          must(target !== r.room_id, 'STAY')
-          privateUse = number(b.private_use ?? r.private_use, 0, 1)
-          await validatePrivate(r.user_id, privateUse, r.family, target)
-          const room = await one(
-            'SELECT o.* FROM occupancy o JOIN villages v ON o.village=v.id WHERE o.id=? AND v.active=1',
-            target,
-          )
-          const village = b.villageFilter === undefined ? room?.village : str(b.villageFilter, 12)
-          must(room && room.village === village, 'VILLAGE', 409)
-          must(
-            roomChoice(room, { village, currentRoom: r.room_id, family: r.family, privateUse }),
-            'FULL',
-            409,
-          )
-        }
-        state = 'closed'
-      }
-    } else if (a === 'accept') {
-      guard(me.id === tech && r.state === 'assigned')
-      state = 'working'
-    } else if (a === 'complete') {
-      guard(me.id === tech && r.state === 'working')
-      must(note)
-      state = 'done'
-      addPhoto = true
-    } else if (a === 'close' || a === 'reopen') {
-      guard((r.user_id === me.id || admin) && r.state === 'done')
-      if (a === 'reopen') must(note)
-      state = a === 'close' ? 'closed' : 'working'
-    } else guard(false)
-    let list = [
-      st(
-        'UPDATE requests SET state=?,tech=?,target=?,private_use=?,notes=?,updated=CURRENT_TIMESTAMP,version=version+1 WHERE id=? AND version=?',
-        state,
-        tech,
-        target,
-        privateUse,
-        note || r.notes,
-        rid,
-        r.version,
-      ),
-    ]
-    if (addPhoto)
-      list.push(
-        st(
-          "INSERT INTO photos(id,req,stage,content) SELECT ?,?,'after',? WHERE changes()=1",
-          id('P-'),
-          rid,
-          photoData(b.photo),
-        ),
-      )
-    list.push(
-      st(
-        'INSERT INTO audit(actor,action,ref,note) SELECT ?,?,?,? WHERE changes()=1',
-        me.id,
-        a,
-        rid,
-        note,
-      ),
-    )
-    const rs = await db.batch(list)
-    must(rs[0].meta.changes === 1, 'STALE', 409)
-    return ok()
-  }
+  if (['request', 'decision', 'alertPreview', 'remind', 'alertRetry'].includes(op))
+    return processRequest({
+      env,
+      context,
+      me,
+      op,
+      b,
+      st,
+      all,
+      one,
+      db,
+      hr,
+      must,
+      str,
+      choice,
+      number,
+      id,
+      guard,
+      photoData,
+      audit,
+      json,
+      validatePrivate,
+    })
   if (op === 'key') {
     guard(hr)
     if (b.id)
@@ -867,6 +860,10 @@ async function route(req, env) {
       rid,
       item,
     )
+  }
+  if (op === 'repairReport') {
+    guard(hr)
+    return json(await repairSheets(db, b.village ? str(b.village, 12) : ''))
   }
   if (op === 'report') {
     guard(hr)
@@ -923,14 +920,18 @@ async function route(req, env) {
   must(false, 'MISSING', 404)
 }
 export default {
-  async fetch(request, env) {
+  scheduled(event, env, context) {
+    return context.waitUntil(drain(env))
+  },
+  async fetch(request, env, context) {
     try {
-      return await route(request, env)
+      return await route(request, env, context)
     } catch (e) {
       let code = e.status
         ? e.code
         : [
             'PAIR',
+            'DUPLICATE',
             'PRIVATE_ROLE',
             'PRIVATE_BUSY',
             'PRIVATE_ACTIVE',
